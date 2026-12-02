@@ -15,8 +15,9 @@
 .vz-stage{position:relative;flex:1;min-height:0;background:radial-gradient(ellipse at 50% 30%,#1b1d26,#0b0b0e 75%);overflow:hidden;outline:none}
 .vz-stage:focus-visible{outline:1px solid var(--vz-cyan);outline-offset:-1px}
 .vz-stage canvas.vz-gl{display:block;width:100%;height:100%;cursor:default;touch-action:none}
-/* the cursor says what a drag will do: arrow = orbit (as in Room Layout 3D), four-way arrows = pan (drag: pan, or Shift with orbit), crosshair with a dashed box = zoom region, crosshair = measure */
-.vz-stage.vz-nav-pan canvas.vz-gl,.vz-stage.vz-shift canvas.vz-gl{cursor:move}
+/* the cursor says what a drag will do: arrow = orbit (as in Room Layout 3D), open hand = pan (closed while dragging) (drag: pan, or Shift with orbit), crosshair with a dashed box = zoom region, crosshair = measure */
+.vz-stage.vz-nav-pan canvas.vz-gl,.vz-stage.vz-shift canvas.vz-gl{cursor:grab}
+.vz-stage.vz-nav-pan canvas.vz-gl:active,.vz-stage.vz-shift canvas.vz-gl:active{cursor:grabbing}
 .vz-stage.vz-nav-pan.vz-shift canvas.vz-gl{cursor:default}
 .vz-stage.zooming canvas.vz-gl,.vz-stage.alt-zoom canvas.vz-gl{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg stroke='%230d0d0f' stroke-width='3' fill='none' stroke-linecap='round'%3E%3Cpath d='M8 1v14M1 8h14'/%3E%3Crect x='12' y='12' width='17' height='13' rx='1'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.4' fill='none' stroke-linecap='round'%3E%3Cpath d='M8 1v14M1 8h14'/%3E%3C/g%3E%3Crect x='12' y='12' width='17' height='13' rx='1' fill='rgba(0,229,255,.12)' stroke='%2300e5ff' stroke-width='1.5' stroke-dasharray='3 2'/%3E%3C/svg%3E") 8 8, crosshair}
 .vz-stage.measuring canvas.vz-gl{cursor:crosshair}
