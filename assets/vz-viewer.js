@@ -63,6 +63,9 @@
     'to floor': ['Drop to floor', 'Set the elevation to the floor so the item sits on it.', '', 'Selected'],
     'reset size': ['Reset size', 'Set the size back to the item\'s own size, as it was opened.', '', 'Selected'],
     'move item': ['Move, rotate, resize', 'Drag the selected item to move it. While dragging, hold Shift to keep one direction, Option to move up/down, Cmd to rotate (Shift+Cmd 1°). Drag a cube on a face to resize; Option resizes both sides, Shift resizes evenly in every direction. Arrows nudge it (Shift: 10×); R rotates 15°.', '', 'Selected'],
+    'lock all': ['Lock all', 'Locks every item, so none can be moved, turned or resized.', '', 'Items'],
+    'unlock all': ['Unlock all', 'Unlocks every item.', '', 'Items'],
+    'saved lock state': ['Saved state', 'Brings back each item\'s own lock from before the last lock all or unlock all.', '', 'Items'],
     'item lock': ['Lock', 'Locked: it can\'t be moved or snapped. Click to unlock. Unlocked: free to move. Click to lock its position.', '', 'Items'],
     'item eye': ['Show or hide', 'Hides this item in the view, or shows it again. A hidden item is left out of fit, measure and export.', '', 'Items'],
     'delete item': ['Delete', 'Deletes the selected item. Undo brings it back.', 'Delete', 'Items'],
@@ -899,7 +902,7 @@
       if (xrB) xrB.hidden = !meas; if (seeThru) applyMaterials(); act(meas ? 'measure on' : 'measure off'); updateMeasure(); }
     chipB.addEventListener('click', () => setMeas(false));
     /* ---------- items + selection (from the room editor's Items and Selected tabs): each top-level object in the model is an item ---------- */
-    let selObj = null, selBox = null, itemsBody = null, selBody = null, visSaved = null;
+    let selObj = null, selBox = null, itemsBody = null, selBody = null, visSaved = null, lockSaved = null;
     // history (the room editor's undo / redo): each step knows how to take itself back and do itself again
     const UNDO = [], REDO = []; let undoB = null, redoB = null;
     function record(label, undoFn, redoFn) { UNDO.push({ label, undoFn, redoFn }); if (UNDO.length > 80) UNDO.shift(); REDO.length = 0; syncUR(); }
@@ -931,7 +934,7 @@
     function setLocked(o, v, quiet) { if (!o) return; v = !!v; if (isLocked(o) === v) return; o.userData.vzLocked = v;
       if (!quiet) record((v ? 'lock ' : 'unlock ') + itemName(o), () => { o.userData.vzLocked = !v; }, () => { o.userData.vzLocked = v; }); act((v ? 'locked ' : 'unlocked ') + itemName(o)); drawSel(); renderItems(); }
     function renderItems() { if (M.transform) tfHint();
-      if (itemsBody) { const list = items(); itemsBody.innerHTML = ''; itemsBody.append(el('div', 'vz-note', list.length ? list.length + (list.length > 1 ? ' items' : ' item') + '. Click a row to select it; the eye hides an item. Show all and hide all change every item at once, and saved state brings back each item\'s own setting from before.' : 'No items. Open a model in the Import tab, or drop a file on the 3D view.'));
+      if (itemsBody) { const list = items(); itemsBody.innerHTML = ''; itemsBody.append(el('div', 'vz-note', list.length ? list.length + (list.length > 1 ? ' items' : ' item') + '. Click a row to select it; the eye hides an item. Show all and hide all (lock all and unlock all) change every item at once, and saved state brings back each item\'s own setting from before.' : 'No items. Open a model in the Import tab, or drop a file on the 3D view.'));
         if (list.length) { // the room editor's group bar: show all, hide all, saved state, and how many are hidden
           const nh = list.filter(o => !o.visible).length, same = visSaved && list.every(o => !visSaved.has(o) || visSaved.get(o) === o.visible), gb = row(itemsBody); gb.classList.add('vz-grpvis');
           const setAll = v => { if (!list.some(o => o.visible !== v)) return; const before = new Map(list.map(o => [o, o.visible])), mixed = nh > 0 && nh < list.length;
@@ -940,7 +943,17 @@
           btn(gb, 'show all', '', () => setAll(true)).classList.toggle('on', !nh); btn(gb, 'hide all', '', () => setAll(false)).classList.toggle('on', nh === list.length);
           const sb = btn(gb, 'saved state', '', () => { if (!visSaved) return; const before = new Map(list.map(o => [o, o.visible])); list.forEach(o => { if (visSaved.has(o)) o.visible = visSaved.get(o); });
             record('saved show/hide state', () => before.forEach((x, o) => o.visible = x), () => list.forEach(o => { if (visSaved.has(o)) o.visible = visSaved.get(o); })); act('saved show/hide state'); refresh({ refit: false }); });
-          sb.disabled = !visSaved; sb.classList.toggle('on', !!same); gb.append(el('span', 'vz-mute', nh ? '<b>' + nh + '</b> hidden' : 'all shown')); }
+          sb.disabled = !visSaved; sb.classList.toggle('on', !!same); gb.append(el('span', 'vz-mute', nh ? '<b>' + nh + '</b> hidden' : 'all shown'));
+          // the same bar for the lock: lock all, unlock all, saved state (each item's own lock from before), and how many are locked
+          const nl = list.filter(isLocked).length, lsame = lockSaved && list.every(o => !lockSaved.has(o) || lockSaved.get(o) === isLocked(o)), lb = row(itemsBody); lb.classList.add('vz-grpvis');
+          const lockAll = v => { if (!list.some(o => isLocked(o) !== v)) return; const before = new Map(list.map(o => [o, isLocked(o)])), mixed = nl > 0 && nl < list.length;
+            if (mixed || !lockSaved) lockSaved = new Map(before);
+            const put = m => { m.forEach((x, o) => { o.userData.vzLocked = x; }); }, all = new Map(list.map(o => [o, v]));
+            put(all); record(v ? 'lock all' : 'unlock all', () => put(before), () => put(all)); act(v ? 'locked all items' : 'unlocked all items'); drawSel(); renderItems(); };
+          btn(lb, 'lock all', '', () => lockAll(true), 'lock all').classList.toggle('on', nl === list.length); btn(lb, 'unlock all', '', () => lockAll(false), 'unlock all').classList.toggle('on', !nl);
+          const lsb = btn(lb, 'saved state', '', () => { if (!lockSaved) return; const before = new Map(list.map(o => [o, isLocked(o)])), saved = new Map(list.filter(o => lockSaved.has(o)).map(o => [o, lockSaved.get(o)])), put = m => m.forEach((x, o) => { o.userData.vzLocked = x; });
+            put(saved); record('saved lock state', () => put(before), () => put(saved)); act('saved lock state'); drawSel(); renderItems(); }, 'saved lock state');
+          lsb.disabled = !lockSaved; lsb.classList.toggle('on', !!lsame); lb.append(el('span', 'vz-mute', nl ? '<b>' + nl + '</b> locked' : 'none locked')); }
         const ls = el('div', 'vz-ilist'); itemsBody.append(ls);
         list.forEach((o, i) => { const ib = itemBox(o), lk = isLocked(o), r = el('div', 'vz-irow' + (o === selObj ? ' on' : '') + (o.visible ? '' : ' off') + (lk ? ' locked' : ''));
           const eye = el('button', 'vz-eye', o.visible ? '👁' : '–'); eye.type = 'button'; eye.setAttribute('aria-label', (o.visible ? 'Hide ' : 'Show ') + itemName(o, i)); attachTip(eye, 'item eye');
@@ -950,18 +963,20 @@
           lb.addEventListener('click', e => { e.stopPropagation(); setLocked(o, !lk); });
           const nm = el('span', 'vz-iname'); nm.textContent = itemName(o, i); const sz = el('span', 'vz-isub'); sz.textContent = ib ? ib.s.map(v => fmt(v, 1)).join(' × ') + U : 'empty';
           r.append(eye, lb, nm); if (lk) r.append(el('span', 'vz-ilock', '· locked')); r.append(sz); r.addEventListener('click', () => selectItem(o)); ls.append(r); }); }
-      if (selBody) { selBody.innerHTML = ''; const o = selObj;
+      if (selBody) { const o = selObj, key = o ? [o.uuid, isLocked(o), o.visible, o.name].join('|') : '';
+        if (o && selBody._key === key && selBody._upd) { selBody._upd(); return; }   // same item: update the readouts in place, so a field being edited (and its spinner) keeps working
+        selBody.innerHTML = ''; selBody._key = key; const ups = []; selBody._upd = () => ups.forEach(f => f());
         if (!o) { selBody.append(el('div', 'vz-note', 'Nothing selected. Click an item in the 3D view or in the Items tab.')); return; }
         const ib = itemBox(o); let tris = 0; o.traverse(m => { if ((m.isMesh || m.isInstancedMesh) && m.geometry && m.geometry.attributes.position) { const g = m.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1); } });
         const nr = row(selBody, 'name'), ni = el('input', 'vz-text'); ni.type = 'text'; ni.value = o.name || ''; ni.placeholder = itemName(o); nr.append(ni); attachTip(nr, '', ['Name', 'The name of this item, shown in the Items tab and when you point at it. Press Enter or click away to apply.', '']);
         ni.addEventListener('change', () => { const was = o.name, now = ni.value.trim(); if (was === now) return; o.name = now; record('rename ' + (was || itemName(o)), () => { o.name = was; }, () => { o.name = now; }); act('renamed an item'); renderItems(); }); ni.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') ni.blur(); });
-        const st = el('div', 'vz-stats'); st.innerHTML = ib ? 'size <b>' + ib.s.map(v => fmt(v, 1)).join(' × ') + esc(U) + '</b> (X × Y × Z)<br>centre <b>' + ib.c.map(v => fmt(v, 1)).join(', ') + '</b><br>from <b>' + ib.min.map(v => fmt(v, 1)).join(', ') + '</b> to <b>' + ib.max.map(v => fmt(v, 1)).join(', ') + '</b><br>triangles <b>' + Math.round(tris).toLocaleString() + '</b>' + (o.visible ? '' : '<br><span class="vz-warn">hidden</span>') : 'This item has no geometry.'; selBody.append(st);
+        const st = el('div', 'vz-stats'), stU = () => { const ib = itemBox(o); st.innerHTML = ib ? 'size <b>' + ib.s.map(v => fmt(v, 1)).join(' × ') + esc(U) + '</b> (X × Y × Z)<br>centre <b>' + ib.c.map(v => fmt(v, 1)).join(', ') + '</b><br>from <b>' + ib.min.map(v => fmt(v, 1)).join(', ') + '</b> to <b>' + ib.max.map(v => fmt(v, 1)).join(', ') + '</b><br>triangles <b>' + Math.round(tris).toLocaleString() + '</b>' + (o.visible ? '' : '<br><span class="vz-warn">hidden</span>') : 'This item has no geometry.'; }; stU(); ups.push(stU); selBody.append(st);
         const cr = row(selBody), cb = (lbl, v, fn, tip) => { const l = el('label', 'vz-chk'), c = el('input'); c.type = 'checkbox'; c.checked = v; c.addEventListener('change', () => fn(c.checked)); l.append(c, document.createTextNode(' ' + lbl)); cr.append(l); attachTip(l, '', tip); };
         cb('Visible', o.visible, v => setShown(o, v), ['Visible', 'Untick to hide this item. A hidden item is left out of fit, measure and export.', '']);
         cb('Locked', isLocked(o), v => setLocked(o, v), ['Locked', 'Lock this item so it cannot be dragged.', '']);
-        if (M.transform && ib) tfFields(o);
+        if (M.transform && ib) tfFields(o, ups);
         const r1 = row(selBody); btn(r1, o.visible ? 'hide' : 'show', '', () => setShown(o, !o.visible), 'item eye');
-        if (ib) { btn(r1, 'centre on it', '', () => focusAt(ib.w.getCenter(new THREE.Vector3()))); btn(r1, 'fit to it', '', () => fitItem(o)); }
+        if (ib) { btn(r1, 'centre on it', '', () => { const b = itemBox(o); if (b) focusAt(b.w.getCenter(new THREE.Vector3())); }); btn(r1, 'fit to it', '', () => fitItem(o)); }
         const r2 = row(selBody), db = btn(r2, 'delete', '', () => deleteItem(o), 'delete item'); db.classList.add('vz-danger');
         btn(r2, 'deselect', 'Esc', () => selectItem(null)); }
     }
@@ -1033,7 +1048,7 @@
       if (d.handle) { const hd = d.handle, w0 = d.p0.clone().sub(ray.origin), b = d.u.dot(ray.direction), dd = d.u.dot(w0), ee = ray.direction.dot(w0), den = 1 - b * b; if (den < 1e-4) return true;
         const t = (b * ee - dd) / den, sym = e.altKey, MIN = Math.max(d.H * .01, 1e-6); if (d.H < 1e-9) return true;
         const size = Math.max(MIN, d.H + hd.sign * t * (sym ? 2 : 1)), even = e.shiftKey, f = even ? [size / d.H, size / d.H, size / d.H] : [1, 1, 1]; f[hd.k] = size / d.H;
-        scaleAbout(o, f, sym ? d.centre : d.anchor, d.base); d.moved = true; drawSel();
+        scaleAbout(o, f, sym ? d.centre : d.anchor, d.base); d.moved = true; drawSel(); renderItems();
         tStatus(itemName(o) + ': ' + tSizes(o) + (even ? ' (evenly, ' + Math.round(size / d.H * 100) + '%)' : '') + (sym ? ' (both sides)' : '') + ' · Shift: evenly · Option: both sides'); return true; }
       const mode = (e.metaKey || e.ctrlKey) ? 'rot' : e.altKey ? 'up' : 'floor';
       if (d.mode !== mode) { const first = !d.mode; d.mode = mode; d.base = tSnap(o); d.px = first ? d.down[0] : e.clientX; d.py = first ? d.down[1] : e.clientY; d.lockAxis = null;
@@ -1056,7 +1071,7 @@
         tPut(o, d.base); o.position.add(toLoc(UPW.clone().multiplyScalar(p.sub(d.start).dot(UPW)))); o.updateMatrixWorld(true); const ib = itemBox(o); msg = 'up ↕ down · elevation ' + (ib ? L(ib.min[2]) + U : ''); }
       else { const step = e.shiftKey ? 1 : 15, ang = Math.round((e.clientX - d.px) * .5 / step) * step; turnBy(o, ang, d.base);
         msg = 'rotating ' + (ang > 0 ? '+' : '') + ang + '° · now ' + Math.round(o.userData.vzRot || 0) + '°'; }
-      if (!d.moved) { d.moved = true; if (handleG) { helpers.remove(handleG); handleG = null; } } drawSel();
+      if (!d.moved) { d.moved = true; if (handleG) { helpers.remove(handleG); handleG = null; } } drawSel(); renderItems();
       tStatus((msg ? msg + ' · ' : '') + DRAG_KEYS); return true; }
     function endTDrag(e) { const d = tdrag; if (!d || e.pointerId !== d.id) return false; e.stopPropagation(); tdrag = null; handleHot = null; stage.classList.remove('vz-moving');
       if (d.moved) tCommit(d.o, d.before, (d.handle ? 'resize ' : 'move ') + itemName(d.o)); drawSel(); tfHint(); return true; }
@@ -1079,24 +1094,29 @@
       const fw = ax(f), rt = ax(f.clone().cross(UPW)), step = e.shiftKey ? 10 : 1;
       moveItem(selObj, rt.multiplyScalar(scr[0] * step).add(fw.multiplyScalar(scr[1] * step)), 'nudge ' + itemName(selObj)); return true; }
     // the Selected tab's fields, as the room editor's: X, Y, elevation, width, depth, height, rotation, scale
-    function tfFields(o) { const fr = tFrame(o), ib = itemBox(o); if (!fr || !ib) return; const lk = isLocked(o), box = el('div', 'vz-tfields'); selBody.append(box);
+    function tfFields(o, ups) { if (!tFrame(o)) return; const lk = isLocked(o), box = el('div', 'vz-tfields'); selBody.append(box);
       const num = v => String(+(+v).toFixed(Math.max(DEC, 2)));
-      const fld = (lbl, v, tip, apply) => { const l = el('label', 'vz-tf'), s = el('span', '', esc(lbl)), i = el('input', 'vz-text'); i.type = 'number'; i.step = 'any'; i.value = num(v); i.disabled = lk;
-        i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') i.blur(); }); i.addEventListener('change', () => { const n = parseFloat(i.value); if (!isFinite(n)) { i.value = num(v); return; } if (n !== +num(v)) apply(n); });
+      const fld = (lbl, get, tip, apply) => { const l = el('label', 'vz-tf'), s = el('span', '', esc(lbl)), i = el('input', 'vz-text'); i.type = 'number'; i.step = 'any'; i.disabled = lk;
+        const show = () => { if (document.activeElement !== i || tdrag) i.value = num(get()); }; i.value = num(get()); ups.push(show);
+        i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') i.blur(); });
+        i.addEventListener('blur', () => { i.value = num(get()); });
+        i.addEventListener('change', () => { const n = parseFloat(i.value); if (!isFinite(n)) { i.value = num(get()); return; } if (Math.abs(n - get()) > 1e-9) apply(n); });
         l.append(s, i); box.append(l); attachTip(l, '', [lbl, tip + (lk ? ' Unlock the item to change it.' : ''), '']); };
-      const mv = (k, n, cur) => { const dm = [0, 0, 0]; dm[k] = n - cur; moveItem(o, new THREE.Vector3(...toW(dm)).multiply(root.scale), 'move ' + itemName(o)); };
-      fld('X', ib.c[0], 'X: distance from the origin to the item\'s centre, left to right' + U + '.', n => mv(0, n, ib.c[0]));
-      fld('Y', ib.c[1], 'Y: distance from the origin to the item\'s centre, front to back' + U + '.', n => mv(1, n, ib.c[1]));
-      fld('Elevation', ib.min[2], 'Elevation: height of the item\'s bottom above the origin' + U + '.', n => mv(2, n, ib.min[2]));
-      const sz = (k, ex) => fr.size[k] / ex, sizeF = (lbl, k, ex, tip) => fld(lbl, sz(k, ex), tip, n => { if (n <= 0) return renderItems(); const b = tSnap(o), f = [1, 1, 1]; f[k] = n / sz(k, ex); scaleAbout(o, f, fr.c, b); tCommit(o, b, 'resize ' + itemName(o)); });
-      sizeF('Width', fr.wk, 1, 'Width: left to right, before rotation.'); sizeF('Depth', fr.dk, 1, 'Depth: front to back, before rotation.'); sizeF('Height', fr.hk, EX, 'Height: bottom to top.');
-      fld('Rotation (°)', +(o.userData.vzRot || 0).toFixed(2), 'Rotation in degrees, clockwise seen from above. R rotates 15° at a time.', n => { const b = tSnap(o); turnBy(o, n - (o.userData.vzRot || 0), b); tCommit(o, b, 'rotate ' + itemName(o)); });
+      const ibC = k => { const b = itemBox(o); return b ? (k === 2 ? b.min[2] : b.c[k]) : 0; };
+      const mv = (k, n) => { const dm = [0, 0, 0]; dm[k] = n - ibC(k); moveItem(o, new THREE.Vector3(...toW(dm)).multiply(root.scale), 'move ' + itemName(o)); };
+      fld('X', () => ibC(0), 'X: distance from the origin to the item\'s centre, left to right' + U + '.', n => mv(0, n));
+      fld('Y', () => ibC(1), 'Y: distance from the origin to the item\'s centre, front to back' + U + '.', n => mv(1, n));
+      fld('Elevation', () => ibC(2), 'Elevation: height of the item\'s bottom above the origin' + U + '.', n => mv(2, n));
+      const which = { w: 'wk', d: 'dk', h: 'hk' }, sz = a => { const fr = tFrame(o); return fr ? fr.size[fr[which[a]]] / (a === 'h' ? EX : 1) : 0; };
+      const sizeF = (lbl, a, tip) => fld(lbl, () => sz(a), tip, n => { if (n <= 0) return renderItems(); const fr = tFrame(o), b = tSnap(o), f = [1, 1, 1]; f[fr[which[a]]] = n / sz(a); scaleAbout(o, f, fr.c, b); tCommit(o, b, 'resize ' + itemName(o)); });
+      sizeF('Width', 'w', 'Width: left to right, before rotation.'); sizeF('Depth', 'd', 'Depth: front to back, before rotation.'); sizeF('Height', 'h', 'Height: bottom to top.');
+      fld('Rotation (°)', () => o.userData.vzRot || 0, 'Rotation in degrees, clockwise seen from above. R rotates 15° at a time.', n => { const b = tSnap(o); turnBy(o, n - (o.userData.vzRot || 0), b); tCommit(o, b, 'rotate ' + itemName(o)); });
       if (!o.userData.vzS0) o.userData.vzS0 = o.scale.clone();
       const pct = () => o.scale.x / (o.userData.vzS0.x || 1) * 100;
-      fld('Scale (%)', +pct().toFixed(2), 'Scale: 100% is the item\'s own size, as it was opened. Changes every side together, about the centre.', n => { if (n <= 0) return renderItems(); const b = tSnap(o), r = n / pct(); scaleAbout(o, [r, r, r], fr.c, b); tCommit(o, b, 'scale ' + itemName(o)); });
+      fld('Scale (%)', pct, 'Scale: 100% is the item\'s own size, as it was opened. Changes every side together, about the centre.', n => { if (n <= 0) return renderItems(); const b = tSnap(o), r = n / pct(); scaleAbout(o, [r, r, r], tFrame(o).c, b); tCommit(o, b, 'scale ' + itemName(o)); });
       const ra = row(selBody); [['⟲ 15°', -15, 'turn left'], ['⟳ 15°', 15, 'turn right']].forEach(([t, a, tk]) => { const b = btn(ra, t, '', () => turnItem(a), tk); b.disabled = lk; });
-      const fb = btn(ra, 'drop to floor', '', () => { const others = items().filter(x => x !== o && x.visible).map(itemBox).filter(Boolean), fl = others.length ? Math.min(...others.map(x => x.min[2])) : 0; mv(2, fl, ib.min[2]); }, 'to floor'); fb.disabled = lk;
-      const rb = btn(ra, 'reset size', '', () => { const b = tSnap(o), s0 = o.userData.vzS0; scaleAbout(o, [s0.x / o.scale.x, s0.y / o.scale.y, s0.z / o.scale.z], fr.c, b); tCommit(o, b, 'reset size of ' + itemName(o)); }, 'reset size'); rb.disabled = lk; }
+      const fb = btn(ra, 'drop to floor', '', () => { const others = items().filter(x => x !== o && x.visible).map(itemBox).filter(Boolean), fl = others.length ? Math.min(...others.map(x => x.min[2])) : 0; mv(2, fl); }, 'to floor'); fb.disabled = lk;
+      const rb = btn(ra, 'reset size', '', () => { const b = tSnap(o), s0 = o.userData.vzS0; scaleAbout(o, [s0.x / o.scale.x, s0.y / o.scale.y, s0.z / o.scale.z], tFrame(o).c, b); tCommit(o, b, 'reset size of ' + itemName(o)); }, 'reset size'); rb.disabled = lk; }
     function fitItem(o) { const ib = itemBox(o); if (!ib || !controls) return; const keep = B; B = { min: ib.min, max: ib.max, c: ib.c, s: ib.s, r: Math.max(1e-6, Math.hypot(...ib.s) / 2) }; view('fit'); B = keep; act('fit to ' + itemName(o)); }
     if (M.items) { KEYS.delete = KEYS.backspace = () => { if (selObj) deleteItem(selObj); };
       // ↶ undo / ↷ redo in the View bar, before hide panel, as in the room editor's toolbar
