@@ -64,7 +64,9 @@
     redo: ['Redo', 'Does again the change you just undid.', 'Ctrl/Cmd + Shift + Z', 'Items'],
     'centre on it': ['Centre on it', 'Turns the view around the middle of the selected item.', '', 'Items'],
     'fit to it': ['Fit to it', 'Frames the selected item.', '', 'Items'],
-    'show all': ['Show all', 'Shows every hidden item again.', '', 'Items'],
+    'show all': ['Show all', 'Show every item at once. Undo puts them back.', '', 'Items'],
+    'hide all': ['Hide all', 'Hide every item at once. Undo puts them back.', '', 'Items'],
+    'saved state': ['Saved state', 'Brings back each item\'s own show/hide setting from just before the last show all or hide all. Undo puts it back.', '', 'Items'],
     deselect: ['Deselect', 'Clears the selection.', 'Esc', 'Items'],
     'open a model': ['Open a model', 'Opens a 3D model file from your computer: click to choose one, or drop it on this box or on the 3D view. The file stays on your computer; nothing is uploaded.', '', 'Import'],
     'file units': ['File units', 'The units the file was drawn in. glTF files are in metres; for STL and OBJ the size decides unless you pick.', '', 'Import'],
@@ -886,7 +888,7 @@
       if (xrB) xrB.hidden = !meas; if (seeThru) applyMaterials(); act(meas ? 'measure on' : 'measure off'); updateMeasure(); }
     chipB.addEventListener('click', () => setMeas(false));
     /* ---------- items + selection (from the room editor's Items and Selected tabs): each top-level object in the model is an item ---------- */
-    let selObj = null, selBox = null, itemsBody = null, selBody = null;
+    let selObj = null, selBox = null, itemsBody = null, selBody = null, visSaved = null;
     // history (the room editor's undo / redo): each step knows how to take itself back and do itself again
     const UNDO = [], REDO = []; let undoB = null, redoB = null;
     function record(label, undoFn, redoFn) { UNDO.push({ label, undoFn, redoFn }); if (UNDO.length > 80) UNDO.shift(); REDO.length = 0; syncUR(); }
@@ -915,9 +917,16 @@
       record('delete ' + n, () => putAt(o, i), () => root.remove(o)); act('deleted ' + n); refresh({ refit: false }); }
     function setShown(o, v, quiet) { o.visible = v; if (!quiet) record((v ? 'show ' : 'hide ') + itemName(o), () => { o.visible = !v; }, () => { o.visible = v; }); act((v ? 'showed ' : 'hid ') + itemName(o)); refresh({ refit: false }); }
     function renderItems() {
-      if (itemsBody) { const list = items(); itemsBody.innerHTML = ''; itemsBody.append(el('div', 'vz-note', list.length ? list.length + (list.length > 1 ? ' items' : ' item') + '. Click a row to select it; the eye hides or shows it.' : 'No items. Open a model in the Import tab, or drop a file on the 3D view.'));
-        if (list.some(o => !o.visible)) { btn(row(itemsBody), 'show all', '', () => { const hid = list.filter(o => !o.visible); hid.forEach(o => o.visible = true);
-          record('show all', () => hid.forEach(o => o.visible = false), () => hid.forEach(o => o.visible = true)); act('showed all items'); refresh({ refit: false }); }); }
+      if (itemsBody) { const list = items(); itemsBody.innerHTML = ''; itemsBody.append(el('div', 'vz-note', list.length ? list.length + (list.length > 1 ? ' items' : ' item') + '. Click a row to select it; the eye hides an item. Show all and hide all change every item at once, and saved state brings back each item\'s own setting from before.' : 'No items. Open a model in the Import tab, or drop a file on the 3D view.'));
+        if (list.length) { // the room editor's group bar: show all, hide all, saved state, and how many are hidden
+          const nh = list.filter(o => !o.visible).length, same = visSaved && list.every(o => !visSaved.has(o) || visSaved.get(o) === o.visible), gb = row(itemsBody); gb.classList.add('vz-grpvis');
+          const setAll = v => { if (!list.some(o => o.visible !== v)) return; const before = new Map(list.map(o => [o, o.visible])), mixed = nh > 0 && nh < list.length;
+            if (mixed || !visSaved) visSaved = new Map(before);   // keep the item-by-item setting to come back to: taken when it's mixed, or the first time
+            list.forEach(o => o.visible = v); record((v ? 'show all' : 'hide all'), () => before.forEach((x, o) => o.visible = x), () => list.forEach(o => o.visible = v)); act(v ? 'showed all items' : 'hid all items'); refresh({ refit: false }); };
+          btn(gb, 'show all', '', () => setAll(true)).classList.toggle('on', !nh); btn(gb, 'hide all', '', () => setAll(false)).classList.toggle('on', nh === list.length);
+          const sb = btn(gb, 'saved state', '', () => { if (!visSaved) return; const before = new Map(list.map(o => [o, o.visible])); list.forEach(o => { if (visSaved.has(o)) o.visible = visSaved.get(o); });
+            record('saved show/hide state', () => before.forEach((x, o) => o.visible = x), () => list.forEach(o => { if (visSaved.has(o)) o.visible = visSaved.get(o); })); act('saved show/hide state'); refresh({ refit: false }); });
+          sb.disabled = !visSaved; sb.classList.toggle('on', !!same); gb.append(el('span', 'vz-mute', nh ? '<b>' + nh + '</b> hidden' : 'all shown')); }
         const ls = el('div', 'vz-ilist'); itemsBody.append(ls);
         list.forEach((o, i) => { const ib = itemBox(o), r = el('div', 'vz-irow' + (o === selObj ? ' on' : '') + (o.visible ? '' : ' off'));
           const eye = el('button', 'vz-eye', o.visible ? '👁' : '–'); eye.type = 'button'; eye.setAttribute('aria-label', (o.visible ? 'Hide ' : 'Show ') + itemName(o, i)); attachTip(eye, 'item eye');

@@ -263,3 +263,5 @@ body.vz-maxed{overflow:hidden}
 .vz-btn.vz-danger.on{background:#fa3899;color:#0d0d0f}
 /* clicking a control never starts a text selection or a drag (Safari shows a drag cursor for that) */
 .vz-bar,.vz-tabs,.vz-subtools,.vz-btn,.vz-tab,.vz-gh,.vz-bar-lbl,.vz-cap,.vz-irow{-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+.vz-grpvis{flex-wrap:wrap}
+.vz-mute{font-size:12px;color:var(--vz-mute)}.vz-mute b{color:#fff;font-weight:600}
