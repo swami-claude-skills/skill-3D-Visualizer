@@ -9,7 +9,9 @@ Swami's 3D visualizer is the viewer first built in the **Image to Relief Generat
 
 ## Getting the files
 
-The viewer code lives beside this skill's live demo page, **3D Visualizer** (https://claude.ai/artifact/UByySQtgtxfqAykSDzCQK7), under `skill/`. If the files below aren't next to this SKILL.md, fetch them with the Artifact tool: `action: "read"`, that `url`, and `paths: ["skill/assets/vz-viewer.js", "skill/assets/vz-viewer.css", "skill/assets/vendor/three-r128.min.js", "skill/assets/vendor/OrbitControls-r128.js", "skill/scripts/inline.py", "skill/references/api.md"]` (add the loaders, `demo.html` or the other references when needed). The result says where each file was saved; work from those copies. Swami's project files also keep a copy in `3d-visualizer-skill/`.
+The source of truth is the GitHub repo **swami-claude-skills/skill-3D-Visualizer-** (`main`; each release is noted in `CHANGELOG.md`). If the files below aren't next to this SKILL.md, attach the repo and clone it (`git clone --depth 1`), then work from the clone. Change the viewer only through a branch and a pull request there, and bump `VERSION`.
+
+If the repo can't be reached, the live demo page **3D Visualizer** (https://claude.ai/artifact/UByySQtgtxfqAykSDzCQK7) keeps a copy under `skill/`: use the Artifact tool with `action: "read"`, that `url`, and `paths: ["skill/assets/vz-viewer.js", "skill/assets/vz-viewer.css", "skill/assets/vendor/three-r128.min.js", "skill/assets/vendor/OrbitControls-r128.js", "skill/scripts/inline.py", "skill/references/api.md"]`. Check its `VERSION` against the repo's CHANGELOG before relying on it.
 
 ## What's in this skill
 
