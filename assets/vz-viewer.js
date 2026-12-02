@@ -748,7 +748,7 @@
     // what a left-drag on empty space does; Shift-drag does the other (OrbitControls), right-drag always pans
     function applyNav() { if (!controls) return; const pan = nav === 'pan' || controls.enableRotate === false;
       controls.mouseButtons.LEFT = pan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; if (controls.touches) controls.touches.ONE = pan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE; }
-    function setNav(m, quiet) { nav = m === 'pan' ? 'pan' : 'orbit'; navBs.forEach(b => b.classList.toggle('on', b.dataset.nav === nav)); applyNav(); setHint();
+    function setNav(m, quiet) { nav = m === 'pan' ? 'pan' : 'orbit'; navBs.forEach(b => b.classList.toggle('on', b.dataset.nav === nav)); stage.classList.toggle('vz-nav-pan', nav === 'pan'); applyNav(); setHint();
       if (!quiet) { try { localStorage.setItem(NAVKEY, nav); } catch (e) {} act('drag mode ' + nav); } }
     const zoomMult = e => e.shiftKey ? .25 : e.altKey ? 3 : 1;   // Shift fine, Option/Alt big
     // f < 1 zooms in, f > 1 zooms out, toward the orbit centre
@@ -775,7 +775,10 @@
       if (M.items) o.push(h('Items'), r('click', 'selects the item under the pointer; Esc deselects'), r('Delete', 'deletes the selected item'), r('Cmd + Z · Cmd + Shift + Z', 'undo, redo'));
       (opt.helpRows || []).forEach(x => { if (x.length === 1) o.push(h(esc(x[0]))); else o.push(r(x[0], esc(x[1]))); });
       o.push('<div class="vz-hnote">Keys work after you click inside the 3D view, and never while you\'re typing in a field. Esc closes this list.</div>'); return o.join(''); }
-    setHint();
+    setHint(); stage.classList.toggle('vz-nav-pan', nav === 'pan');
+    // Shift flips orbit and pan, so the cursor flips with it
+    const shiftCur = e => stage.classList.toggle('vz-shift', !!e.shiftKey); addEventListener('keydown', shiftCur); addEventListener('keyup', shiftCur); stage.addEventListener('pointermove', shiftCur);
+    addEventListener('blur', () => stage.classList.remove('vz-shift'));
     // wheel, trackpad swipe and Chrome pinch (ctrl + wheel) zoom here instead of in OrbitControls, so Shift (fine) and Option (fast) work
     stage.addEventListener('wheel', e => { if (!renderer || e.target !== renderer.domElement) return; e.preventDefault(); e.stopPropagation();
       let d = e.deltaY || (e.shiftKey ? e.deltaX : 0); if (!d) return; if (e.deltaMode === 1) d *= 16; else if (e.deltaMode === 2) d *= 400;
