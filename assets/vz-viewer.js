@@ -54,8 +54,8 @@
     stop: ['Stop measuring', 'Turns measure off and clears the points.', 'M · or Esc', 'Measure'],
     panel: ['Side panel', 'Shows or hides the side panel, giving the 3D view the full width. Remembered in this browser.', 'P', 'View'],
     split: ['Panel width', 'Drag to make the side panel wider or narrower. Arrow keys move it too (Shift: bigger steps); double-click resets it. Remembered in this browser.', '← → · Shift + ← →', 'View'],
-    'open all': ['Open all', 'Opens every group in the side panel.', '', 'View'],
-    'close all': ['Close all', 'Closes every group in the side panel.', '', 'View'],
+    'open all': ['Open all', 'Opens every sub-section in this tab. Alt/Option-click a sub-section title does the same.', '', 'View'],
+    'close all': ['Close all', 'Closes every sub-section in this tab.', '', 'View'],
   };
   // colours of the control groups: bar labels, panel group titles and the controls table
   const GCOL = { Mouse: '#38dafa', View: '#38fa79', Display: '#dafa38', Light: '#fa9938', 'Section cut': '#fa3899', Measure: '#ea38fa', Export: '#3879fa', Health: '#38dafa' };
@@ -165,18 +165,27 @@
 
     // panel groups start collapsed; "open all" / "close all" sit sticky at the top once there are two or more
     const setOpen = (g, on) => { const h = g.firstChild, b = g.lastChild; b.hidden = !on; h.setAttribute('aria-expanded', String(on)); g.classList.toggle('open', on); };
+    // Side panel like the room editor's: a row of coloured tabs, one per top-level group, then the open tab's content.
+    // Sub-groups inside a tab are collapsible rows (all start closed); open all / close all work on the open tab's rows.
+    const TABCOL = ['#5eead4', '#f472b6', '#93c5fd', '#facc15', '#4ade80', '#fb923c', '#c084fc', '#60a5fa', '#d6b48a', '#fb7185'];
+    const TABKEY = opt.tabKey || 'vz.tab', tabs = el('div', 'vz-tabs'); tabs.setAttribute('role', 'tablist');
     const sub = el('div', 'vz-subtools'), openAll = el('button', 'vz-btn vz-open', '▲ open all'), closeAll = el('button', 'vz-btn vz-close', '▼ close all');
-    [openAll, closeAll].forEach((b, i) => { b.type = 'button'; attachTip(b, i ? 'close all' : 'open all'); b.addEventListener('click', () => panel.querySelectorAll('.vz-grp').forEach(g => setOpen(g, !i))); sub.append(b); });
-    sub.hidden = true; panel.append(sub);
+    let curPane = null;
+    [openAll, closeAll].forEach((b, i) => { b.type = 'button'; attachTip(b, i ? 'close all' : 'open all'); b.addEventListener('click', () => { if (curPane) curPane.querySelectorAll('.vz-grp.vz-sub').forEach(g => setOpen(g, !i)); }); sub.append(b); });
+    panel.append(tabs, sub);
+    function selectTab(g, quiet) { if (!g || g.hidden) g = [...panel.querySelectorAll('.vz-pane')].find(x => !x.hidden); if (!g) return; curPane = g;
+      panel.querySelectorAll('.vz-pane').forEach(x => { x.classList.toggle('on', x === g); x._tab.classList.toggle('on', x === g); x._tab.setAttribute('aria-selected', String(x === g)); });
+      sub.hidden = !g.querySelector('.vz-sub'); if (!quiet) { try { localStorage.setItem(TABKEY, g._tab.textContent); } catch (e) {} act('panel tab ' + g._tab.textContent); } setTimeout(() => health(), 0); }
+    function hideGroup(body, h) { const g = body._grp || body.parentNode; g.hidden = h; if (g._tab) g._tab.hidden = h; if (g === curPane && h) selectTab(null, true); }
     const grp = (title, color, parent) => {
-      const g = el('div', 'vz-grp'), h = el('button', 'vz-gh', '<span>' + esc(title) + '</span><span class="vz-chev">▶</span>'), b = el('div', 'vz-gbody');
-      h.type = 'button'; if (color) g.style.setProperty('--gc', color); g.append(h, b); setOpen(g, false);
-      h.addEventListener('click', () => setOpen(g, b.hidden));
-      if (parent) { g.classList.add('vz-sub');
-        if (!parent.querySelector(':scope > .vz-subtools')) { const t = el('div', 'vz-subtools vz-subtools-in'); [['▲ open all', 'vz-open', 1], ['▼ close all', 'vz-close', 0]].forEach(([txt, c, on]) => {
-          const bb = el('button', 'vz-btn ' + c, txt); bb.type = 'button'; attachTip(bb, '', [on ? 'Open all' : 'Close all', (on ? 'Opens' : 'Closes') + ' every sub-section in this group.', '']);
-          bb.addEventListener('click', () => parent.querySelectorAll('.vz-grp').forEach(x => setOpen(x, !!on))); t.append(bb); }); parent.prepend(t); }
-        parent.append(g); } else panel.append(g); host.classList.remove('vz-nopanel'); sub.hidden = panel.querySelectorAll('.vz-grp').length < 2; return b;
+      if (!parent) { const g = el('div', 'vz-grp vz-pane'), b = el('div', 'vz-gbody'), t = el('button', 'vz-tab', esc(title)), n = tabs.children.length;
+        t.type = 'button'; t.setAttribute('role', 'tab'); t.style.setProperty('--tc', color || TABCOL[n % TABCOL.length]); t.addEventListener('click', () => selectTab(g));
+        g._tab = t; b._grp = g; g.append(b); tabs.append(t); panel.append(g); host.classList.remove('vz-nopanel');
+        let saved = null; try { saved = localStorage.getItem(TABKEY); } catch (e) {}
+        if (!curPane || saved === title) selectTab(g, true); return b; }
+      const g = el('div', 'vz-grp vz-sub'), h = el('button', 'vz-gh', '<span>' + esc(title) + '</span><span class="vz-chev">▶</span>'), b = el('div', 'vz-gbody');
+      h.type = 'button'; g.append(h, b); setOpen(g, false); h.addEventListener('click', e => { const on = b.hidden; (e.altKey ? [...parent.querySelectorAll('.vz-grp.vz-sub')] : [g]).forEach(x => setOpen(x, on)); });
+      parent.append(g); if (curPane && curPane.contains(parent)) sub.hidden = false; return b;
     };
     const row = (g, label) => { const r = el('div', 'vz-row'); if (label) r.append(el('label', '', esc(label))); g.append(r); return r; };
     const btn = (r, text, key, fn, tipKey) => { const b = el('button', 'vz-btn', esc(text) + (key ? '<kbd>' + esc(key) + '</kbd>' : '')); b.type = 'button'; b.addEventListener('click', fn); r.append(b); attachTip(b, tipKey || text); return b; };
@@ -756,7 +765,7 @@
     let mStat = null, exStat = null;
     function setMeas(on) { meas = !!on; if (meB) meB.classList.toggle('on', meas); stage.classList.toggle('measuring', meas); if (!meas) { mA = mB = null; measEl.dataset.snap = ''; } act(meas ? 'measure on' : 'measure off'); updateMeasure(); }
     chipB.addEventListener('click', () => setMeas(false));
-    if (opt.panel !== false && (M.measure || M.stats)) { const g = grp(opt.measureTitle || 'Measure & model', GCOL.Measure);
+    if (opt.panel !== false && (M.measure || M.stats)) { const g = grp(opt.measureTitle || 'Measure', '#5eead4');
       if (M.measure) { const r = row(g); meB = btn(r, 'measure', 'M', () => setMeas(!meas)); KEYS.m = () => meB.click();
         btn(r, 'clear', '', () => { mA = mB = null; updateMeasure(); }, 'measure');
         const sr = row(g, 'snap to'); sr.classList.add('vz-snaprow'); attachTip(sr, 'snap');
@@ -772,14 +781,14 @@
         '<br>from <b>' + B.min.map(v => fmt(v, 1)).join(', ') + '</b> to <b>' + B.max.map(v => fmt(v, 1)).join(', ') + '</b>' +
         '<br>meshes <b>' + meshes().length + '</b> · triangles <b>' + Math.round(tris).toLocaleString() + '</b> · vertices <b>' + verts.toLocaleString() + '</b>';
     }
-    if (opt.panel !== false && M.exportStl) { const g = grp('Export model', GCOL.Export); const r = row(g); const eb = btn(r, 'export STL', '', () => exportSTL(), 'export'); eb.classList.add('vz-primary');
+    if (opt.panel !== false && M.exportStl) { const g = grp('Export', '#f472b6'); const r = row(g); const eb = btn(r, 'export STL', '', () => exportSTL(), 'export'); eb.classList.add('vz-primary');
       exStat = el('div', 'vz-note', 'Binary STL of the visible model, Z-up, at true scale (' + (UNITS || 'model units') + ')' + (opt.zip === false ? '.' : ', saved as a .zip.')); g.append(exStat);
       // inside a claude.ai Artifact with no save hook: hide the group when the downloads capability is not granted
-      if (!opt.save && global.claude && typeof global.claude.use === 'function') global.claude.use('downloads').then(d => { if (!d) g.parentNode.hidden = true; }).catch(() => {}); }
-    if (opt.panel !== false && M.health) { const g = grp('3D health', GCOL.Health); hStat = el('div', 'vz-stats'); g.append(hStat);
+      if (!opt.save && global.claude && typeof global.claude.use === 'function') global.claude.use('downloads').then(d => { if (!d) hideGroup(g, true); }).catch(() => {}); }
+    if (opt.panel !== false && M.health) { const g = grp('3D health', '#93c5fd'); hStat = el('div', 'vz-stats'); g.append(hStat);
       const hr = row(g); safeB = btn(hr, 'safe graphics', '', () => { setSafe(!safeGfx, 'by hand'); restart(); health(); }); safeB.classList.toggle('on', safeGfx);
       g.append(el('div', 'vz-note', 'The browser can take the 3D graphics away at any time (low graphics memory, too many 3D tabs, a graphics switch or driver reset). The viewer then rebuilds itself and logs what happened just before.'));
-      setInterval(() => { if (!g.hidden) health(); }, 5000); }
+      setInterval(() => { if (curPane === g._grp) health(); }, 5000); }
 
     function exportSTL(name) {
       const tris = [], inv = new THREE.Matrix4().copy(root.matrixWorld).invert ? new THREE.Matrix4().copy(root.matrixWorld).invert() : new THREE.Matrix4().getInverse(root.matrixWorld);

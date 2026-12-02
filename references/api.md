@@ -36,6 +36,7 @@ The 3D scene starts the first time the frame is visible, so a viewer inside a co
 | `snapKey` | `'vz.snap'` | localStorage key for the measure snap kinds (`vertex`, `midpoint`, `center`, `edge`, `face`). |
 | `safeGraphics` | remembered, else `false` | Force safe graphics on or off: no antialias, 1× pixels, low-power GPU. |
 | `autoSafe` | `true` | Switch to safe graphics by itself after the browser resets the 3D graphics. |
+| `tabKey` | `'vz.tab'` | localStorage key for the open side-panel tab. |
 | `homeKey` | `'vz.home'` | localStorage key for the view cube's Home direction. |
 | `gfxKey`, `trailKey` | `'vz.gfx'`, `'vz.trail'` | localStorage keys for safe graphics and the reset log kept across reloads. |
 | `object` | none | A model to show right away. |
@@ -59,7 +60,7 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 | `v.exportSTL(name)` | Binary STL of the visible model, Z-up, true scale. Saves it as `<name>.stl.zip` (see `zip`) and returns the bare STL Blob. |
 | `v.addButton(bar, {label, key, tip:[title, body], toggle, onClick(on, v)})` | Adds a button to `'view'`, `'display'`, `'light'` or `'section'`, with house tooltip and hot key. |
 | `v.addKey(key, fn)` | Extra hot key (works only while the viewer has focus). |
-| `v.group(title, colour, parentBody)` | New collapsible side-panel group, title and left edge in `colour` if given; pass another group's body as `parentBody` to nest it. Returns its body element. |
+| `v.group(title, colour, parentBody)` | Without `parentBody`: a new side-panel **tab** (chip in `colour`, else the next tab colour). With another group's body as `parentBody`: a collapsible sub-section row inside it. Returns its body element. |
 | `v.setMeasure(on)`, `v.snap`, `v.setSnap(kind, on)` | Measure on or off; read or set the snap kinds (`vertex`, `midpoint`, `center`, `edge`, `face`). |
 | `v.setSafeGraphics(on)`, `v.safeGraphics` | Safe graphics (rebuilds the renderer). |
 | `v.setPanelWidth(px)`, `v.log(text)` | Side panel width (240 px to 60 %); add a step to the action trail shown after a graphics reset. |
