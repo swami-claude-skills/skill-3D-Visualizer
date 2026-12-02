@@ -29,7 +29,10 @@
     'zoom +': ['Zoom in', 'Zooms toward the centre of the view. Hold to keep zooming. Hold Shift for fine steps, Option (Alt) for big steps, on the button or the key.', '+ · Shift + + fine · Option + + fast', 'View'],
     'zoom −': ['Zoom out', 'Zooms away from the centre of the view. Hold to keep zooming. Hold Shift for fine steps, Option (Alt) for big steps, on the button or the key.', '− · Shift + − fine · Option + − fast', 'View'],
     'how to move': ['How to move', 'Opens a list of every mouse, trackpad, touch and key control for moving around the view.', '?', 'View'],
-    'view cube': ['View cube', 'Top-right of the frame. Turns with the camera; click a face or a corner dot to swing the view there, or drag it to orbit.', '', 'View'],
+    'view cube': ['View cube', 'Top-right of the frame. Turns with the camera. Click a face, an edge or a corner to look from there; drag it to orbit. Double-click fits the view, and scrolling over it zooms.', '', 'View'],
+    'cube home': ['Home view', 'Back to the home direction, then fit. The standard iso view unless you set your own in the menu.', 'Home', 'View'],
+    'cube menu': ['View cube menu', 'Perspective or orthographic, set or reset the Home view, fit to view.', '', 'View'],
+    'cube turn': ['Turn 90°', 'Turns the view 90° left or right around the vertical.', '', 'View'],
     shading: ['Shading', 'Colours the surface: the model’s own colours, clay, normals (shows surface direction) or x-ray (see-through).', '', 'Display'],
     surface: ['Flat or smooth', 'Smooth blends the shading across faces; flat lights every facet on its own, showing the mesh as it really is.', '', 'Display'],
     wireframe: ['Wireframe', 'Draws the mesh edges over the surface, or on their own when the solid is hidden. Pick feature edges or every triangle.', 'W', 'Display'],
@@ -47,7 +50,7 @@
     export: ['Export STL', 'Saves the visible model as a binary STL, Z-up, at true scale, inside a .zip (claude.ai only saves allowlisted file types, and .stl is not one).', '', 'Export'],
     health: ['3D health', 'Graphics card, canvas size, mesh memory and a log of graphics resets; the viewer rebuilds itself after a reset.', '', 'Measure'],
     'safe graphics': ['Safe graphics', 'Draws with less graphics memory: no edge smoothing, 1× pixels and the low-power graphics chip. It turns on by itself after the browser resets the 3D graphics, and stays on in this browser until you turn it off.', '', 'Measure'],
-    snap: ['Snap', 'Where a measure point lands on the triangle under the pointer: a vertex, an edge midpoint, anywhere along an edge, or anywhere on the face. The nearest allowed kind wins. Remembered in this browser.', '', 'Measure'],
+    snap: ['Snap', 'Where a measure point lands on the triangle under the pointer: a vertex, an edge midpoint, the face center, anywhere along an edge, or anywhere on the face. The nearest allowed kind wins. Remembered in this browser.', '', 'Measure'],
     stop: ['Stop measuring', 'Turns measure off and clears the points.', 'M · or Esc', 'Measure'],
     panel: ['Side panel', 'Shows or hides the side panel, giving the 3D view the full width. Remembered in this browser.', 'P', 'View'],
     split: ['Panel width', 'Drag to make the side panel wider or narrower. Arrow keys move it too (Shift: bigger steps); double-click resets it. Remembered in this browser.', '← → · Shift + ← →', 'View'],
@@ -169,7 +172,11 @@
       const g = el('div', 'vz-grp'), h = el('button', 'vz-gh', '<span>' + esc(title) + '</span><span class="vz-chev">▶</span>'), b = el('div', 'vz-gbody');
       h.type = 'button'; if (color) g.style.setProperty('--gc', color); g.append(h, b); setOpen(g, false);
       h.addEventListener('click', () => setOpen(g, b.hidden));
-      if (parent) { g.classList.add('vz-sub'); parent.append(g); } else panel.append(g); host.classList.remove('vz-nopanel'); sub.hidden = panel.querySelectorAll('.vz-grp').length < 2; return b;
+      if (parent) { g.classList.add('vz-sub');
+        if (!parent.querySelector(':scope > .vz-subtools')) { const t = el('div', 'vz-subtools vz-subtools-in'); [['▲ open all', 'vz-open', 1], ['▼ close all', 'vz-close', 0]].forEach(([txt, c, on]) => {
+          const bb = el('button', 'vz-btn ' + c, txt); bb.type = 'button'; attachTip(bb, '', [on ? 'Open all' : 'Close all', (on ? 'Opens' : 'Closes') + ' every sub-section in this group.', '']);
+          bb.addEventListener('click', () => parent.querySelectorAll('.vz-grp').forEach(x => setOpen(x, !!on))); t.append(bb); }); parent.prepend(t); }
+        parent.append(g); } else panel.append(g); host.classList.remove('vz-nopanel'); sub.hidden = panel.querySelectorAll('.vz-grp').length < 2; return b;
     };
     const row = (g, label) => { const r = el('div', 'vz-row'); if (label) r.append(el('label', '', esc(label))); g.append(r); return r; };
     const btn = (r, text, key, fn, tipKey) => { const b = el('button', 'vz-btn', esc(text) + (key ? '<kbd>' + esc(key) + '</kbd>' : '')); b.type = 'button'; b.addEventListener('click', fn); r.append(b); attachTip(b, tipKey || text); return b; };
@@ -354,9 +361,9 @@
     let meas = false, mA = null, mB = null;
     const measEl = hud.querySelector('.vz-meas');
     // measure snapping on the triangle under the pointer: vertex, edge midpoint, along an edge, else the face
-    const SKEY = opt.snapKey || 'vz.snap', SNAPK = [['vertex', 'vertex'], ['midpoint', 'edge midpoint'], ['edge', 'along edge'], ['face', 'on face']];
-    const snapOn = Object.assign({ vertex: true, midpoint: true, edge: true, face: true }, (() => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) { return {}; } })());
-    const SNAPCOL = { vertex: 0x00e5ff, midpoint: 0x38fa79, edge: 0xdafa38, face: 0xfa9938 };
+    const SKEY = opt.snapKey || 'vz.snap', SNAPK = [['vertex', 'vertex'], ['midpoint', 'edge midpoint'], ['center', 'face center'], ['edge', 'along edge'], ['face', 'on face']];
+    const snapOn = Object.assign({ vertex: true, midpoint: true, center: true, edge: true, face: true }, (() => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) { return {}; } })());
+    const SNAPCOL = { vertex: 0x00e5ff, midpoint: 0x38fa79, center: 0xea38fa, edge: 0xdafa38, face: 0xfa9938 };
     function triW(h) { const o = h.object, g = o.geometry, P = g && g.attributes && g.attributes.position; if (!h.face || !P) return null;
       const m = new THREE.Matrix4().copy(o.matrixWorld); if (o.isInstancedMesh && h.instanceId != null) { const im = new THREE.Matrix4(); o.getMatrixAt(h.instanceId, im); m.multiply(im); }
       return [h.face.a, h.face.b, h.face.c].map(i => new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(m)); }
@@ -368,6 +375,7 @@
       let best = null; const offer = (kind, v, lim, bias) => { if (!snapOn[kind]) return; const s2 = scr(v), d = Math.hypot(s2[0] - mx, s2[1] - my); if (d > lim) return; if (!best || d + bias < best.s) best = { s: d + bias, v, kind }; };
       tri.forEach(v => offer('vertex', v, 12, -2));
       [[0, 1], [1, 2], [2, 0]].forEach(([i, j]) => offer('midpoint', tri[i].clone().lerp(tri[j], .5), 12, 0));
+      offer('center', tri[0].clone().add(tri[1]).add(tri[2]).multiplyScalar(1 / 3), 16, 0);   // centre of the triangle under the pointer
       if (!best && snapOn.edge) [[0, 1], [1, 2], [2, 0]].forEach(([i, j]) => { const a = scr(tri[i]), b = scr(tri[j]), vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1;
         const t = Math.min(1, Math.max(0, ((mx - a[0]) * vx + (my - a[1]) * vy) / L2)); offer('edge', tri[i].clone().lerp(tri[j], t), 7, 0); });
       if (best) return Object.assign(toPick(best.v, p.hit), { snap: best.kind });
@@ -394,6 +402,7 @@
       if (P && meas) { const k = hoverP.snap, x = P[0], y = P[1];
         h += k === 'vertex' ? '<circle class="vz-sm vz-sm-vertex" cx="' + x + '" cy="' + y + '" r="8"/>' :
           k === 'midpoint' ? '<path class="vz-sm vz-sm-midpoint" d="M' + x + ' ' + (y - 9) + 'L' + (x + 9) + ' ' + y + 'L' + x + ' ' + (y + 9) + 'L' + (x - 9) + ' ' + y + 'Z"/>' :
+          k === 'center' ? '<path class="vz-sm vz-sm-center" d="M' + (x - 9) + ' ' + y + 'H' + (x + 9) + 'M' + x + ' ' + (y - 9) + 'V' + (y + 9) + '"/><circle class="vz-sm vz-sm-center" cx="' + x + '" cy="' + y + '" r="5"/>' :
           k === 'edge' ? '<rect class="vz-sm vz-sm-edge" x="' + (x - 6.5) + '" y="' + (y - 6.5) + '" width="13" height="13"/>' :
           '<circle class="vz-sm vz-sm-face" cx="' + x + '" cy="' + y + '" r="6"/><circle class="vz-sm-c" cx="' + x + '" cy="' + y + '" r="2"/>';
         slbl.hidden = false; slbl.dataset.k = k; slbl.innerHTML = '<b>' + esc(snapWord(k)) + '</b>' + (mA && !mB ? ' · ' + esc(L(dist3(mA, hoverP)) + (opt.formatLength ? '' : U)) : '');
@@ -526,54 +535,86 @@
     }
     document.addEventListener('visibilitychange', () => act(document.hidden ? 'tab hidden' : 'tab shown again'));
 
-    /* ---------- view cube ---------- */
-    const cubeC = el('canvas', 'vz-cube'), cctx = cubeC.getContext('2d'); if (M.cube) { stage.append(cubeC); attachTip(cubeC, 'view cube'); } else badge.style.right = '10px';
+    /* ---------- view cube (from the room editor): a shaded 3D cube drawn by the main renderer into the top-right
+       corner, so the page keeps one WebGL context. Click a face, edge or corner to look from there, drag it to orbit,
+       double-click to fit, scroll over it to zoom. Home, a menu and two 90° turn arrows sit around it; its X/Y/Z triad stays. ---------- */
     function applyDir(d) { if (!controls) return; const t = controls.target, dist = cam.position.distanceTo(t), w = toW(d); cam.position.set(t.x + w[0] * dist, t.y + w[1] * dist, t.z + w[2] * dist); cam.lookAt(t); dirty(2); }
     function turnTo(d) { const to = V3.norm(Math.abs(d[2]) > .999 ? [0, -0.002, Math.sign(d[2])] : d); tw = { from: camDir(), to, t0: performance.now() }; }
     function stepTurn(now) { if (!tw) return; const t = Math.min(1, (now - tw.t0) / 380), e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
       applyDir(V3.norm(tw.from.map((v, k) => v + (tw.to[k] - v) * e))); if (t >= 1) tw = null; }
-    const CF = [{ n: [0, 0, 1], l: 'TOP', v: [4, 5, 6, 7] }, { n: [0, 0, -1], l: 'BOTTOM', v: [3, 2, 1, 0] }, { n: [0, -1, 0], l: 'FRONT', v: [0, 1, 5, 4] },
-      { n: [0, 1, 0], l: 'BACK', v: [2, 3, 7, 6] }, { n: [1, 0, 0], l: 'RIGHT', v: [1, 2, 6, 5] }, { n: [-1, 0, 0], l: 'LEFT', v: [3, 0, 4, 7] }];
-    const CV = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
-    let cubeHit = [], cubeHover = null, cdrag = null;
+    const HOMEKEY = opt.homeKey || 'vz.home';
+    const cubeBox = el('div', 'vz-cubebox', '<div class="vz-cubec"></div><canvas class="vz-triad"></canvas>' +
+      '<button type="button" class="vz-cubeb vz-cube-home" data-cube="home">⌂</button><button type="button" class="vz-cubeb vz-cube-menu" data-cube="menu" aria-haspopup="true">▾</button>' +
+      '<button type="button" class="vz-cubeb vz-cube-l" data-cube="turnL">↶</button><button type="button" class="vz-cubeb vz-cube-r" data-cube="turnR">↷</button>' +
+      '<div class="vz-cube-name" aria-live="polite"></div><div class="vz-cube-pop" role="menu"><button type="button" data-cube="persp">Perspective</button><button type="button" data-cube="ortho">Orthographic</button>' +
+      '<hr><button type="button" data-cube="setHome">Set current view as Home</button><button type="button" data-cube="resetHome">Reset Home</button><hr><button type="button" data-cube="fit">Fit to view</button></div>');
+    const cubeC = cubeBox.querySelector('.vz-cubec'), cubeName = cubeBox.querySelector('.vz-cube-name'), triad = cubeBox.querySelector('.vz-triad'), tctx = triad.getContext('2d');
+    if (M.cube) { stage.append(cubeBox); attachTip(cubeC, 'view cube');
+      [['home', 'cube home'], ['menu', 'cube menu'], ['turnL', 'cube turn'], ['turnR', 'cube turn']].forEach(([a, k]) => attachTip(cubeBox.querySelector('[data-cube="' + a + '"]'), k)); } else badge.style.right = '10px';
+    const csc = new THREE.Scene(), ccam = new THREE.OrthographicCamera(-1.85, 1.85, 1.85, -1.85, .1, 20);
+    csc.add(new THREE.AmbientLight(0xffffff, .51 * LK)); const cdl = new THREE.DirectionalLight(0xffffff, .51 * LK); ccam.add(cdl); cdl.position.set(.4, .8, 1); csc.add(ccam);
+    const CBASE = new THREE.Color(0x1b2129), CHOT = new THREE.Color(0x00e5ff), cpieces = [], cflat = [], KB = .6, band = n => n < 0 ? [-1, -KB] : n > 0 ? [KB, 1] : [-KB, KB];
+    const V = a => new THREE.Vector3(...toW(a));   // model frame -> world frame
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) { if (!i && !j && !k) continue;
+      const bx = band(i), by = band(j), bz = band(k), sz = toW([bx[1] - bx[0], by[1] - by[0], bz[1] - bz[0]]).map(Math.abs);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sz[0], sz[1], sz[2]), new THREE.MeshLambertMaterial({ color: CBASE.clone() }));
+      m.position.copy(V([(bx[0] + bx[1]) / 2, (by[0] + by[1]) / 2, (bz[0] + bz[1]) / 2])); m.userData.v = [i, j, k]; csc.add(m); cpieces.push(m); }
+    csc.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2, 2, 2)), new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: .55 })));
+    // face labels, model frame: FRONT is -Y, TOP is +Z
+    [[[1, 0, 0], 'RIGHT'], [[-1, 0, 0], 'LEFT'], [[0, 0, 1], 'TOP'], [[0, 0, -1], 'BOTTOM'], [[0, -1, 0], 'FRONT'], [[0, 1, 0], 'BACK']].forEach(([nm, txt]) => {
+      const n = V(nm), c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      x.fillStyle = '#e8e8ec'; x.font = '700 ' + (txt.length > 5 ? 24 : 28) + 'px "JetBrains Mono", monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, 64, 66);
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+      const isFlat = Math.abs(nm[2]) > .5, up = isFlat ? V([0, nm[2] > 0 ? 1 : -1, 0]) : UPW.clone(), right = new THREE.Vector3().crossVectors(up, n).normalize();
+      pl.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, n)); pl.position.copy(n).multiplyScalar(1.003); pl.raycast = () => {}; pl.userData.n = n; csc.add(pl); if (isFlat) cflat.push(pl); });
+    const CAX = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]].map(V);
+    function uprightFlat() { const su = new THREE.Vector3(0, 1, 0).applyQuaternion(ccam.quaternion);   // TOP / BOTTOM turn in 90° steps to read upright
+      cflat.forEach(pl => { const n = pl.userData.n, u = su.clone().addScaledVector(n, -su.dot(n)); if (u.lengthSq() < 1e-4) return;
+        const best = CAX.reduce((a, b) => b.dot(u) > a.dot(u) ? b : a); if (pl.userData.up === best) return; pl.userData.up = best;
+        pl.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(best, n).normalize(), best, n)); }); }
+    let cubeHover = null, cdrag = null;
     function drawCube() {
-      const dpr = Math.min(2, devicePixelRatio || 1), S = 104; if (cubeC.width !== S * dpr) cubeC.width = cubeC.height = S * dpr;
-      const d = camDir(), f = d.map(v => -v); let r = V3.cross(f, [0, 0, 1]); if (Math.hypot(...r) < 1e-4) r = [1, 0, 0]; r = V3.norm(r); const u = V3.cross(r, f);
-      const sc = 27 * dpr, c0 = S * dpr / 2, P = p => [c0 + V3.dot(p, r) * sc, c0 - V3.dot(p, u) * sc];
-      cctx.clearRect(0, 0, cubeC.width, cubeC.height); cubeHit = [];
-      CF.map(F => ({ F, k: V3.dot(F.n, d) })).filter(o => o.k > .02).sort((a, b) => a.k - b.k).forEach(({ F, k }) => {
-        const pts = F.v.map(i => P(CV[i])), hot = cubeHover && cubeHover.t === 'f' && cubeHover.F === F;
-        cctx.beginPath(); pts.forEach((p, i) => i ? cctx.lineTo(...p) : cctx.moveTo(...p)); cctx.closePath();
-        const lum = Math.round(28 + 34 * k); cctx.fillStyle = hot ? 'rgba(0,229,255,.55)' : 'rgb(' + lum + ',' + (lum + 4) + ',' + (lum + 12) + ')'; cctx.fill();
-        cctx.strokeStyle = 'rgba(0,229,255,.55)'; cctx.lineWidth = dpr; cctx.stroke();
-        if (k > .25) { const m = pts.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
-          cctx.fillStyle = hot ? '#0d0d0f' : 'rgba(232,232,236,' + (.35 + .65 * k) + ')'; cctx.font = '600 ' + (9.5 * dpr) + 'px "JetBrains Mono",monospace'; cctx.textAlign = 'center'; cctx.textBaseline = 'middle'; cctx.fillText(F.l, m[0], m[1]); }
-        cubeHit.push({ t: 'f', F, q: pts }); });
-      CV.forEach(v => { if (V3.dot(V3.norm(v), d) <= .12) return; const p = P(v), hot = cubeHover && cubeHover.t === 'c' && cubeHover.v === v;
-        cctx.beginPath(); cctx.arc(p[0], p[1], (hot ? 5 : 3.2) * dpr, 0, 7); cctx.fillStyle = hot ? '#00e5ff' : 'rgba(0,229,255,.7)'; cctx.fill(); cubeHit.push({ t: 'c', v, p }); });
-      const o = [13 * dpr, S * dpr - 13 * dpr];   // X / Y / Z triad (model frame: Z is up)
+      if (!renderer || !M.cube) return; const r = renderer, cr = r.domElement.getBoundingClientRect(), b = cubeC.getBoundingClientRect(); if (!b.width || !cr.width) return;
+      ccam.quaternion.copy(cam.quaternion); ccam.position.set(0, 0, 6).applyQuaternion(ccam.quaternion); ccam.updateMatrixWorld();
+      uprightFlat(); cpieces.forEach(p => p.material.color.copy(p === cubeHover ? CHOT : CBASE));
+      const ac = r.autoClear; r.autoClear = false; r.setScissorTest(true); r.setScissor(b.left - cr.left, cr.bottom - b.bottom, b.width, b.height); r.setViewport(b.left - cr.left, cr.bottom - b.bottom, b.width, b.height);
+      r.clearDepth(); r.render(csc, ccam); r.setScissorTest(false); r.setViewport(0, 0, cr.width, cr.height); r.autoClear = ac;
+      // X / Y / Z triad (model frame: Z is up), bottom-left of the cube
+      const dpr = Math.min(2, devicePixelRatio || 1), S = 40; if (triad.width !== S * dpr) triad.width = triad.height = S * dpr;
+      const d = camDir(), f = d.map(v => -v); let rr = V3.cross(f, [0, 0, 1]); if (Math.hypot(...rr) < 1e-4) rr = [1, 0, 0]; rr = V3.norm(rr); const u = V3.cross(rr, f), o = [12 * dpr, S * dpr - 12 * dpr];
+      tctx.clearRect(0, 0, triad.width, triad.height);
       [[[1, 0, 0], '#e0443e', 'X'], [[0, 1, 0], '#3fbf4a', 'Y'], [[0, 0, 1], '#3a7bff', 'Z']].forEach(([a, col, lb]) => {
-        const e = [o[0] + V3.dot(a, r) * 10 * dpr, o[1] - V3.dot(a, u) * 10 * dpr]; cctx.strokeStyle = col; cctx.lineWidth = 1.6 * dpr;
-        cctx.beginPath(); cctx.moveTo(...o); cctx.lineTo(...e); cctx.stroke(); cctx.fillStyle = col; cctx.font = (8 * dpr) + 'px "JetBrains Mono",monospace'; cctx.fillText(lb, e[0] + (e[0] - o[0]) * .35, e[1] + (e[1] - o[1]) * .35); });
+        const e = [o[0] + V3.dot(a, rr) * 11 * dpr, o[1] - V3.dot(a, u) * 11 * dpr]; tctx.strokeStyle = col; tctx.lineWidth = 1.8 * dpr;
+        tctx.beginPath(); tctx.moveTo(...o); tctx.lineTo(...e); tctx.stroke(); tctx.fillStyle = col; tctx.font = '700 ' + (8.5 * dpr) + 'px "JetBrains Mono",monospace'; tctx.textAlign = 'center'; tctx.textBaseline = 'middle';
+        tctx.fillText(lb, e[0] + (e[0] - o[0]) * .45, e[1] + (e[1] - o[1]) * .45); });
     }
-    function cubeAt(e) {
-      const b = cubeC.getBoundingClientRect(), dpr = cubeC.width / b.width, x = (e.clientX - b.left) * dpr, y = (e.clientY - b.top) * dpr;
-      for (let i = cubeHit.length - 1; i >= 0; i--) { const h = cubeHit[i]; if (h.t === 'c' && Math.hypot(x - h.p[0], y - h.p[1]) < 7 * dpr) return h; }
-      for (let i = cubeHit.length - 1; i >= 0; i--) { const h = cubeHit[i]; if (h.t !== 'f') continue; let inside = false;
-        for (let a = 0, b2 = 3; a < 4; b2 = a++) { const [xi, yi] = h.q[a], [xj, yj] = h.q[b2]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; }
-        if (inside) return h; }
-      return null;
-    }
-    cubeC.addEventListener('pointermove', e => { dirty(2); if (cdrag) { const dx = e.clientX - cdrag.x, dy = e.clientY - cdrag.y;
-        if (!cdrag.moved && Math.hypot(dx, dy) < 4) return; cdrag.moved = true; cdrag.x = e.clientX; cdrag.y = e.clientY; cubeC.style.cursor = 'grabbing';
+    const cray = new THREE.Raycaster(), cndc = new THREE.Vector2();
+    const cubePick = e => { const b = cubeC.getBoundingClientRect(); cndc.set((e.clientX - b.left) / b.width * 2 - 1, -((e.clientY - b.top) / b.height * 2 - 1)); cray.setFromCamera(cndc, ccam); const h = cray.intersectObjects(cpieces, false)[0]; return h ? h.object : null; };
+    function pieceName(v) { const [i, j, k] = v, p = []; if (k) p.push(k > 0 ? 'top' : 'bottom'); if (j) p.push(j > 0 ? 'back' : 'front'); if (i) p.push(i > 0 ? 'right' : 'left');
+      const n = p.length === 1 ? 'face' : p.length === 2 ? 'edge' : 'corner', s = p.join(p.length === 3 ? ' ' : '-').replace(/^(\w+) (\w+) (\w+)$/, '$1 $2-$3'); return s.charAt(0).toUpperCase() + s.slice(1) + ' ' + n; }
+    cubeC.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); hideTip(); cdrag = { x: e.clientX, y: e.clientY, moved: false }; cubeC.setPointerCapture(e.pointerId); tw = null; });
+    cubeC.addEventListener('pointermove', e => {
+      if (cdrag) { const dx = e.clientX - cdrag.x, dy = e.clientY - cdrag.y; if (!cdrag.moved && Math.hypot(dx, dy) < 4) return; cdrag.moved = true; cdrag.x = e.clientX; cdrag.y = e.clientY; cubeC.style.cursor = 'grabbing';
         const d = camDir(); let az = Math.atan2(d[1], d[0]), elv = Math.asin(Math.max(-1, Math.min(1, d[2])));
-        az -= dx * .012; elv = Math.max(-Math.PI / 2 + .01, Math.min(Math.PI / 2 - .01, elv + dy * .012)); applyDir([Math.cos(elv) * Math.cos(az), Math.cos(elv) * Math.sin(az), Math.sin(elv)]); return; }
-      cubeHover = cubeAt(e); cubeC.style.cursor = cubeHover ? 'pointer' : 'grab'; });
-    cubeC.addEventListener('pointerleave', () => { cubeHover = null; dirty(2); });
-    cubeC.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); cdrag = { x: e.clientX, y: e.clientY, moved: false }; cubeC.setPointerCapture(e.pointerId); tw = null; });
+        az -= dx * .014; elv = Math.max(-Math.PI / 2 + .01, Math.min(Math.PI / 2 - .01, elv + dy * .014)); applyDir([Math.cos(elv) * Math.cos(az), Math.cos(elv) * Math.sin(az), Math.sin(elv)]); return; }
+      const h = cubePick(e); if (h !== cubeHover) { cubeHover = h; cubeName.textContent = h ? pieceName(h.userData.v) : ''; dirty(2); } cubeC.style.cursor = h ? 'pointer' : 'grab'; });
+    cubeC.addEventListener('pointerleave', () => { if (cdrag) return; cubeHover = null; cubeName.textContent = ''; dirty(2); });
     const cubeUp = e => { if (!cdrag) return; const was = cdrag.moved; cdrag = null; cubeC.style.cursor = 'pointer';
-      if (!was && e.type === 'pointerup') { const h = cubeAt(e); if (h) turnTo(h.t === 'f' ? h.F.n : V3.norm(h.v)); } };
+      if (!was && e.type === 'pointerup') { const h = cubePick(e); if (h) { turnTo(V3.norm(h.userData.v)); act('view cube: ' + pieceName(h.userData.v)); } } };
     cubeC.addEventListener('pointerup', cubeUp); cubeC.addEventListener('pointercancel', cubeUp);
+    cubeC.addEventListener('dblclick', e => { e.preventDefault(); view('fit'); });
+    cubeC.addEventListener('wheel', e => { e.preventDefault(); e.stopPropagation(); zoomBy(Math.pow(e.deltaY > 0 ? 1.1 : 1 / 1.1, zoomMult(e))); }, { passive: false });
+    const homeDir = () => { try { const v = JSON.parse(localStorage.getItem(HOMEKEY) || 'null'); if (Array.isArray(v) && v.length === 3) return v; } catch (e) {} return null; };
+    function goHome() { const h = homeDir(); if (!h) { view(opt.view || 'iso'); return; } turnTo(V3.norm(h)); setTimeout(() => view('fit'), 420); }
+    function turnBy(sign) { const d = camDir(), c = Math.cos(sign * Math.PI / 2), s = Math.sin(sign * Math.PI / 2); turnTo(V3.norm([d[0] * c - d[1] * s, d[0] * s + d[1] * c, d[2]])); }
+    cubeBox.addEventListener('click', e => { const b = e.target.closest('[data-cube]'); if (!b) return; e.stopPropagation(); const a = b.dataset.cube;
+      if (a === 'menu') { cubeBox.classList.toggle('popopen'); return; } cubeBox.classList.remove('popopen');
+      if (a === 'home') goHome(); else if (a === 'turnL') turnBy(-1); else if (a === 'turnR') turnBy(1); else if (a === 'fit') view('fit');
+      else if (a === 'persp' || a === 'ortho') setCam(a === 'ortho');
+      else if (a === 'setHome') { try { localStorage.setItem(HOMEKEY, JSON.stringify(camDir().map(n => +n.toFixed(4)))); } catch (e2) {} act('home view set'); }
+      else if (a === 'resetHome') { try { localStorage.removeItem(HOMEKEY); } catch (e2) {} act('home view reset'); } });
+    cubeBox.addEventListener('pointerdown', e => e.stopPropagation());
+    document.addEventListener('click', e => { if (!cubeBox.contains(e.target)) cubeBox.classList.remove('popopen'); });
 
     /* ---------- zoom region: button, Z, or Alt/Option + drag ---------- */
     const zrBox = el('div', 'vz-zrect'); stage.append(zrBox);
@@ -596,10 +637,10 @@
       ' · scroll or pinch to zoom · double-click to fit')) + (M.help ? ' · <b>? how to move</b> lists every control' : ''); }
     function navHelp() { const r = (k, d) => '<div class="vz-hrow"><span class="vz-hk">' + capsHTML(k) + '</span><span>' + d + '</span></div>', h = t => '<div class="vz-hh">' + t + '</div>';
       const o = [h('Turn (orbit)'), r('drag empty space', 'turns the model (with <b>orbit</b> on)'), r('Shift + drag', 'turns the model (with <b>pan</b> on)'), r('one-finger drag', 'on a touch screen, follows the drag choice')];
-      if (M.cube) o.push(r('view cube', 'click a face or corner dot to look from there; drag it to turn'));
+      if (M.cube) o.push(r('view cube', 'click a face, edge or corner to look from there; drag it to turn; the arrows turn 90°, ⌂ goes home'));
       if (M.autoRotate) o.push(r('auto-rotate · R', 'slowly turns the model'));
       o.push(h('Slide (pan)'), r('right-drag', 'slides the view'), r('Shift + drag', 'slides the view (with <b>orbit</b> on)'), r('drag empty space', 'slides the view (with <b>pan</b> on)'), r('two-finger drag', 'on a touch screen, slides the view'));
-      o.push(h('Zoom'), r('scroll · pinch', 'zooms in and out; a trackpad\'s two-finger swipe does too'));
+      o.push(h('Zoom'), r('scroll · pinch', 'zooms in and out; a trackpad\'s two-finger swipe does too; hold Shift for fine, Option (Alt) for fast'));
       if (M.zoomButtons) o.push(r('zoom + / zoom − · + / − keys', 'same, by button or key; hold the button to keep going'), r('Shift · Option (Alt)', 'add to a zoom button or key: Shift is fine (¼), Option is fast (3×)'));
       if (M.zoomRegion) o.push(r('zoom region · Z', 'drag a box to zoom to it; Option (Alt) + drag does it too'));
       o.push(r('fit · F', 'frames the whole model; double-click the view does too'));
@@ -610,9 +651,13 @@
       (opt.helpRows || []).forEach(x => { if (x.length === 1) o.push(h(esc(x[0]))); else o.push(r(x[0], esc(x[1]))); });
       o.push('<div class="vz-hnote">Keys work after you click inside the 3D view, and never while you\'re typing in a field. Esc closes this list.</div>'); return o.join(''); }
     setHint();
-    // Safari sends trackpad pinch as gesture events, not ctrl + wheel: turn them into zoom too
+    // wheel, trackpad swipe and Chrome pinch (ctrl + wheel) zoom here instead of in OrbitControls, so Shift (fine) and Option (fast) work
+    stage.addEventListener('wheel', e => { if (!renderer || e.target !== renderer.domElement) return; e.preventDefault(); e.stopPropagation();
+      let d = e.deltaY || (e.shiftKey ? e.deltaX : 0); if (!d) return; if (e.deltaMode === 1) d *= 16; else if (e.deltaMode === 2) d *= 400;
+      zoomBy(Math.pow(.95, -zoomMult(e) * d * .01 * (e.ctrlKey ? 3 : 1))); }, { capture: true, passive: false });
+    // Safari sends trackpad pinch as gesture events, not ctrl + wheel: turn them into zoom too, with the same modifiers
     let gScale = 1; stage.addEventListener('gesturestart', e => { e.preventDefault(); gScale = e.scale || 1; });
-    stage.addEventListener('gesturechange', e => { e.preventDefault(); const s = e.scale || 1; zoomBy(gScale / s); gScale = s; });
+    stage.addEventListener('gesturechange', e => { e.preventDefault(); const s = e.scale || 1; zoomBy(Math.pow(gScale / s, zoomMult(e))); gScale = s; });
     stage.addEventListener('gestureend', e => e.preventDefault());
     function setZR(v) { zrMode = v; if (zrB) zrB.classList.toggle('on', v); stage.classList.toggle('zooming', v); if (!v) { zr = null; zrBox.style.display = 'none'; } }
     function zoomToBox(x0, y0, x1, y1) {
@@ -629,7 +674,7 @@
     }
     if (M.zoomRegion) {
       stage.addEventListener('pointerdown', e => {
-        if (!(zrMode || e.altKey) || e.button !== 0 || e.target === cubeC || e.target.closest('.vz-err')) return;
+        if (!(zrMode || e.altKey) || e.button !== 0 || e.target.closest('.vz-cubebox') || e.target.closest('.vz-err')) return;
         e.preventDefault(); e.stopPropagation(); zr = { x: e.clientX, y: e.clientY, id: e.pointerId }; stage.setPointerCapture(e.pointerId); }, true);
       stage.addEventListener('pointermove', e => { if (!zr || e.pointerId !== zr.id) return; e.stopPropagation(); const sr = stage.getBoundingClientRect();
         Object.assign(zrBox.style, { display: 'block', left: Math.min(zr.x, e.clientX) - sr.left + 'px', top: Math.min(zr.y, e.clientY) - sr.top + 'px', width: Math.abs(e.clientX - zr.x) + 'px', height: Math.abs(e.clientY - zr.y) + 'px' }); }, true);
@@ -641,7 +686,8 @@
     }
 
     /* ---------- bars ---------- */
-    const barLbl = t => { const s = el('span', 'vz-bar-lbl', esc(t)); s.style.setProperty('--lc', GCOL[t]); return s; };
+    const BARCOL = { View: '#60a5fa', Display: '#4ade80', Light: '#facc15', 'Section cut': '#f472b6' };   // the room editor's toolbar caps
+    const barLbl = t => { const s = el('span', 'vz-bar-lbl', esc(t)); s.style.setProperty('--lc', BARCOL[t] || GCOL[t]); return s; };
     const KEYS = {}; let orthoB = null, rotB = null, maxB = null, wfB = null, soB = null, grB = null, bxB = null, meB = null;
     function setMax(on) { host.classList.toggle('max', on); document.body.classList.toggle('vz-maxed', on); if (maxB) { maxB.classList.toggle('on', on); maxB.innerHTML = (on ? 'exit maximize' : 'maximize') + '<kbd>' + (on ? 'esc' : 'X') + '</kbd>'; } act(on ? 'maximized' : 'left maximize'); setTimeout(resize, 30); }
     const vb = bars.view;
@@ -652,7 +698,7 @@
     if (M.ortho) { orthoB = btn(r1, 'ortho', 'O', () => setCam(cam !== ortho)); KEYS.o = () => orthoB.click(); }
     if (M.autoRotate) { rotB = btn(r1, 'auto-rotate', 'R', () => { autoRot = !autoRot; if (controls) controls.autoRotate = autoRot; rotB.classList.toggle('on', autoRot); dirty(2); }); KEYS.r = () => rotB.click(); }
     if (M.zoomRegion) { zrB = btn(r1, 'zoom region', 'Z', () => setZR(!zrMode)); KEYS.z = () => zrB.click(); }
-    if (M.nav) { const r = row(vb); r.classList.add('vz-seg'); const cap = el('span', 'vz-cap', 'drag'); attachTip(cap, 'drag'); r.append(cap);
+    if (M.nav) { const r = row(vb); r.classList.add('vz-seg'); const cap = el('span', 'vz-cap vz-bar-lbl', 'drag'); cap.style.setProperty('--lc', '#c084fc'); attachTip(cap, 'drag'); r.append(cap);
       ['orbit', 'pan'].forEach(m => { const b = btn(r, m, '', () => setNav(m)); b.dataset.nav = m; navBs.push(b); }); setNav(nav, true); }
     if (M.zoomButtons) { const r = row(vb); [['zoom +', 1 / 1.15], ['zoom −', 1.15]].forEach(([n, f]) => { const b = btn(r, n, '', () => {}); let t = null;
         const stop = () => { clearInterval(t); t = null; };
@@ -670,6 +716,7 @@
     if (M.maximize) { maxB = btn(vb, 'maximize', 'X', () => setMax(!host.classList.contains('max'))); maxB.classList.add('vz-max'); if (!vb.querySelector('.vz-panelb')) maxB.classList.add('vz-push'); KEYS.x = () => maxB.click();
       maxB.addEventListener('animationend', () => maxB.classList.remove('vz-flash')); }
 
+    if (M.cube) KEYS.home = goHome;
     const db = bars.display;
     if (M.shading || M.wireframe || M.solid || M.grid || M.box || M.exaggerate) db.append(barLbl('Display'));
     let modeSel = null, surfSel = null;

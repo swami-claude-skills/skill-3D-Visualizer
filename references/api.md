@@ -33,9 +33,10 @@ The 3D scene starts the first time the frame is visible, so a viewer inside a co
 | `helpRows` | none | Extra rows for the "? how to move" list: `[heading]` or `[control, what it does]`, e.g. `['drag an item', 'moves it on the floor plan']`. |
 | `flash` | `true` | `false` stops the Maximize flash, 3 pulses (keep it on in Swami's pages). |
 | `panelKey` | `'vz.panel'` | localStorage key for the side panel's width and hidden state. |
-| `snapKey` | `'vz.snap'` | localStorage key for the measure snap kinds (`vertex`, `midpoint`, `edge`, `face`). |
+| `snapKey` | `'vz.snap'` | localStorage key for the measure snap kinds (`vertex`, `midpoint`, `center`, `edge`, `face`). |
 | `safeGraphics` | remembered, else `false` | Force safe graphics on or off: no antialias, 1× pixels, low-power GPU. |
 | `autoSafe` | `true` | Switch to safe graphics by itself after the browser resets the 3D graphics. |
+| `homeKey` | `'vz.home'` | localStorage key for the view cube's Home direction. |
 | `gfxKey`, `trailKey` | `'vz.gfx'`, `'vz.trail'` | localStorage keys for safe graphics and the reset log kept across reloads. |
 | `object` | none | A model to show right away. |
 
@@ -59,7 +60,7 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 | `v.addButton(bar, {label, key, tip:[title, body], toggle, onClick(on, v)})` | Adds a button to `'view'`, `'display'`, `'light'` or `'section'`, with house tooltip and hot key. |
 | `v.addKey(key, fn)` | Extra hot key (works only while the viewer has focus). |
 | `v.group(title, colour, parentBody)` | New collapsible side-panel group, title and left edge in `colour` if given; pass another group's body as `parentBody` to nest it. Returns its body element. |
-| `v.setMeasure(on)`, `v.snap`, `v.setSnap(kind, on)` | Measure on or off; read or set the snap kinds (`vertex`, `midpoint`, `edge`, `face`). |
+| `v.setMeasure(on)`, `v.snap`, `v.setSnap(kind, on)` | Measure on or off; read or set the snap kinds (`vertex`, `midpoint`, `center`, `edge`, `face`). |
 | `v.setSafeGraphics(on)`, `v.safeGraphics` | Safe graphics (rebuilds the renderer). |
 | `v.setPanelWidth(px)`, `v.log(text)` | Side panel width (240 px to 60 %); add a step to the action trail shown after a graphics reset. |
 | `v.ui.row/button/range/select/tip` | The same builders the viewer uses, so added controls look identical. |
@@ -75,7 +76,7 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 
 ## Hot keys (only while the 3D frame has focus)
 
-1 iso · 2 top · 3 front · 4 right · F fit · O ortho · R auto-rotate · Z zoom region (or Alt/Option + drag) · X maximize (Esc exits) · W wireframe · H solid · G grid + axes · S box · M measure · P side panel · + / − zoom (Shift fine ¼, Option/Alt fast 3×) · ? opens "how to move" · Esc closes the list, cancels zoom region, leaves maximize, ends measure (or click **stop ✕** on the chip over the view).
+1 iso · 2 top · 3 front · 4 right · F fit · O ortho · R auto-rotate · Z zoom region (or Alt/Option + drag) · X maximize (Esc exits) · W wireframe · H solid · G grid + axes · S box · M measure · P side panel · + / − zoom (Shift fine ¼, Option/Alt fast 3×; the same modifiers work on scroll and pinch) · Home (⌂ on the view cube) · ? opens "how to move" · Esc closes the list, cancels zoom region, leaves maximize, ends measure (or click **stop ✕** on the chip over the view).
 
 ## Mouse, trackpad and touch
 
