@@ -929,7 +929,7 @@
         const st = el('div', 'vz-stats'); st.innerHTML = ib ? 'size <b>' + ib.s.map(v => fmt(v, 1)).join(' × ') + esc(U) + '</b> (X × Y × Z)<br>centre <b>' + ib.c.map(v => fmt(v, 1)).join(', ') + '</b><br>from <b>' + ib.min.map(v => fmt(v, 1)).join(', ') + '</b> to <b>' + ib.max.map(v => fmt(v, 1)).join(', ') + '</b><br>triangles <b>' + Math.round(tris).toLocaleString() + '</b>' + (o.visible ? '' : '<br><span class="vz-warn">hidden</span>') : 'This item has no geometry.'; selBody.append(st);
         const r1 = row(selBody); btn(r1, o.visible ? 'hide' : 'show', '', () => setShown(o, !o.visible), 'item eye');
         if (ib) { btn(r1, 'centre on it', '', () => focusAt(ib.w.getCenter(new THREE.Vector3()))); btn(r1, 'fit to it', '', () => fitItem(o)); }
-        const r2 = row(selBody), db = btn(r2, 'delete', 'Delete', () => deleteItem(o), 'delete item'); db.classList.add('vz-danger');
+        const r2 = row(selBody), db = btn(r2, 'delete', '', () => deleteItem(o), 'delete item'); db.classList.add('vz-danger');
         btn(r2, 'deselect', 'Esc', () => selectItem(null)); }
     }
     function fitItem(o) { const ib = itemBox(o); if (!ib || !controls) return; const keep = B; B = { min: ib.min, max: ib.max, c: ib.c, s: ib.s, r: Math.max(1e-6, Math.hypot(...ib.s) / 2) }; view('fit'); B = keep; act('fit to ' + itemName(o)); }
