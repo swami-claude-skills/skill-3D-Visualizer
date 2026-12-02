@@ -22,12 +22,12 @@
     ortho: ['Orthographic', 'Switches between perspective and orthographic. Orthographic has no foreshortening: true plan and elevation views.', 'O', 'View'],
     'auto-rotate': ['Auto-rotate', 'Slowly turns the model around its centre, for a presentation view.', 'R', 'View'],
     'zoom region': ['Zoom region', 'Turn on, then drag a box in the view: the view zooms to fit that box and the button turns off.', 'Z · or Alt/Option + drag · Esc cancels', 'View'],
-    maximize: ['Maximize', 'Fills the browser window with the viewer. It flashes each time the viewer comes into view.', 'X · Esc exits', 'View'],
+    maximize: ['Maximize', 'Fills the browser window with the viewer; the button turns red and reads exit maximize. It flashes each time the viewer comes into view.', 'X · Esc exits', 'View'],
     orbit: ['Drag: orbit', 'Dragging empty space in the view turns the model around its centre. Right-drag or Shift-drag still pans. Remembered in this browser.', '', 'Mouse'],
     pan: ['Drag: pan', 'Dragging empty space in the view slides the model sideways and up or down, without turning it. Shift-drag orbits while this is on. Remembered in this browser.', '', 'Mouse'],
     drag: ['Drag mode', 'What dragging empty space does: orbit turns the model, pan slides it. Shift-drag does the other one, and right-drag always pans.', '', 'Mouse'],
-    'zoom +': ['Zoom in', 'Zooms toward the centre of the view. Hold to keep zooming. Shift: fine steps, Option (Alt): big steps.', '+', 'View'],
-    'zoom −': ['Zoom out', 'Zooms away from the centre of the view. Hold to keep zooming. Shift: fine steps, Option (Alt): big steps.', '−', 'View'],
+    'zoom +': ['Zoom in', 'Zooms toward the centre of the view. Hold to keep zooming. Hold Shift for fine steps, Option (Alt) for big steps, on the button or the key.', '+ · Shift + + fine · Option + + fast', 'View'],
+    'zoom −': ['Zoom out', 'Zooms away from the centre of the view. Hold to keep zooming. Hold Shift for fine steps, Option (Alt) for big steps, on the button or the key.', '− · Shift + − fine · Option + − fast', 'View'],
     'how to move': ['How to move', 'Opens a list of every mouse, trackpad, touch and key control for moving around the view.', '?', 'View'],
     'view cube': ['View cube', 'Top-right of the frame. Turns with the camera; click a face or a corner dot to swing the view there, or drag it to orbit.', '', 'View'],
     shading: ['Shading', 'Colours the surface: the model’s own colours, clay, normals (shows surface direction) or x-ray (see-through).', '', 'Display'],
@@ -165,11 +165,11 @@
     const sub = el('div', 'vz-subtools'), openAll = el('button', 'vz-btn vz-open', '▲ open all'), closeAll = el('button', 'vz-btn vz-close', '▼ close all');
     [openAll, closeAll].forEach((b, i) => { b.type = 'button'; attachTip(b, i ? 'close all' : 'open all'); b.addEventListener('click', () => panel.querySelectorAll('.vz-grp').forEach(g => setOpen(g, !i))); sub.append(b); });
     sub.hidden = true; panel.append(sub);
-    const grp = (title, color) => {
+    const grp = (title, color, parent) => {
       const g = el('div', 'vz-grp'), h = el('button', 'vz-gh', '<span>' + esc(title) + '</span><span class="vz-chev">▶</span>'), b = el('div', 'vz-gbody');
       h.type = 'button'; if (color) g.style.setProperty('--gc', color); g.append(h, b); setOpen(g, false);
       h.addEventListener('click', () => setOpen(g, b.hidden));
-      panel.append(g); host.classList.remove('vz-nopanel'); sub.hidden = panel.querySelectorAll('.vz-grp').length < 2; return b;
+      if (parent) { g.classList.add('vz-sub'); parent.append(g); } else panel.append(g); host.classList.remove('vz-nopanel'); sub.hidden = panel.querySelectorAll('.vz-grp').length < 2; return b;
     };
     const row = (g, label) => { const r = el('div', 'vz-row'); if (label) r.append(el('label', '', esc(label))); g.append(r); return r; };
     const btn = (r, text, key, fn, tipKey) => { const b = el('button', 'vz-btn', esc(text) + (key ? '<kbd>' + esc(key) + '</kbd>' : '')); b.type = 'button'; b.addEventListener('click', fn); r.append(b); attachTip(b, tipKey || text); return b; };
@@ -199,7 +199,7 @@
     split.addEventListener('dblclick', () => { delete PS.w; host.style.removeProperty('--vz-pw'); savePS(); });
 
     /* ---------- three.js state ---------- */
-    let renderer = null, scene, root, helpers, persp, ortho, cam, controls, hemi, key, grid, axes, boxHelper = null, cutLines = null, markA = null, markB = null, measLine = null;
+    let renderer = null, scene, root, helpers, persp, ortho, cam, controls, hemi, key, grid, axes, boxHelper = null, cutLines = null;
     let started = false, failed = false, onScreen = true, dirtyFrames = 4, tw = null, drawnOnce = false;
     let autoRot = false, wireOn = false, wireAll = false, solidOn = true, flat = false, gridOn = true, boxOn = !!opt.boxOn, EX = 1, mode = 'model';
     let B = { min: [0, 0, 0], max: [1, 1, 1], c: [.5, .5, .5], s: [1, 1, 1], r: 1 };   // bounds, model frame, true scale
@@ -374,30 +374,41 @@
       return snapOn.face ? Object.assign(p, { snap: 'face' }) : null;
     }
     // markers reuse one sphere geometry and one material each (no new GPU objects per click)
-    let SG = null, MAT = null, LMAT = null, snapMk = null;
-    const sphere = (mat, s) => { if (!SG) SG = new THREE.SphereGeometry(1, 16, 12); const m = new THREE.Mesh(SG, mat); m.scale.setScalar(s); m.renderOrder = 5; m.userData.vzHelper = true; return m; };
-    function showSnap(p) {
-      if (!snapMk) { snapMk = sphere(new THREE.MeshBasicMaterial({ color: 0x00e5ff, depthTest: false, transparent: true, opacity: .85 }), 1); helpers.add(snapMk); }
-      snapMk.visible = !!(p && meas); if (snapMk.visible) { snapMk.material.color.setHex(SNAPCOL[p.snap] || 0xfa9938); snapMk.scale.setScalar(B.r * (p.snap === 'face' ? .006 : .011)); snapMk.position.set(...toW([p.x, p.y, zv(p.z)])); }
-      measEl.dataset.snap = p && meas ? (SNAPK.find(k => k[0] === p.snap) || ['', ''])[1] : ''; if (meas) updateMeasText(); dirty(2);
+    // v1.2.0: markers, line and labels are an SVG overlay in screen pixels, so they stay the same clear size at any zoom
+    const SVGNS = 'http://www.w3.org/2000/svg', mov = document.createElementNS(SVGNS, 'svg'); mov.setAttribute('class', 'vz-mov'); stage.append(mov);
+    const slbl = el('div', 'vz-snaplbl'), dlbl = el('div', 'vz-mdist'); slbl.hidden = dlbl.hidden = true; stage.append(slbl, dlbl);
+    let hoverP = null;
+    const snapWord = k => (SNAPK.find(x => x[0] === k) || ['', 'on face'])[1];
+    function scrOf(p) { if (!renderer || !p) return null; const w = toW([p.x, p.y, zv(p.z)]), q = new THREE.Vector3(w[0], w[1], w[2]).project(cam); if (q.z > 1) return null;
+      const r = renderer.domElement.getBoundingClientRect(); return [(q.x + 1) / 2 * r.width, (1 - q.y) / 2 * r.height]; }
+    const dist3 = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    function drawOverlay() {
+      if (!mA && !hoverP) { if (mov.firstChild) mov.innerHTML = ''; slbl.hidden = dlbl.hidden = true; return; }
+      const A = scrOf(mA), Bp = scrOf(mB), H = mA && !mB ? scrOf(hoverP) : null, P = scrOf(hoverP); let h = '';
+      const line = (a, b, cls) => '<line class="vz-ml-halo" x1="' + a[0] + '" y1="' + a[1] + '" x2="' + b[0] + '" y2="' + b[1] + '"/><line class="' + cls + '" x1="' + a[0] + '" y1="' + a[1] + '" x2="' + b[0] + '" y2="' + b[1] + '"/>';
+      const dot = q => '<circle class="vz-mpt" cx="' + q[0] + '" cy="' + q[1] + '" r="5.5"/>';
+      if (A && Bp) { h += line(A, Bp, 'vz-ml'); dlbl.hidden = false; dlbl.textContent = L(dist3(mA, mB)) + (opt.formatLength ? '' : U);
+        dlbl.style.left = (A[0] + Bp[0]) / 2 - dlbl.offsetWidth / 2 + 'px'; dlbl.style.top = (A[1] + Bp[1]) / 2 - dlbl.offsetHeight - 8 + 'px'; } else dlbl.hidden = true;
+      if (A && H) h += line(A, H, 'vz-ml vz-ml-live');
+      if (A) h += dot(A); if (Bp) h += dot(Bp);
+      if (P && meas) { const k = hoverP.snap, x = P[0], y = P[1];
+        h += k === 'vertex' ? '<circle class="vz-sm vz-sm-vertex" cx="' + x + '" cy="' + y + '" r="8"/>' :
+          k === 'midpoint' ? '<path class="vz-sm vz-sm-midpoint" d="M' + x + ' ' + (y - 9) + 'L' + (x + 9) + ' ' + y + 'L' + x + ' ' + (y + 9) + 'L' + (x - 9) + ' ' + y + 'Z"/>' :
+          k === 'edge' ? '<rect class="vz-sm vz-sm-edge" x="' + (x - 6.5) + '" y="' + (y - 6.5) + '" width="13" height="13"/>' :
+          '<circle class="vz-sm vz-sm-face" cx="' + x + '" cy="' + y + '" r="6"/><circle class="vz-sm-c" cx="' + x + '" cy="' + y + '" r="2"/>';
+        slbl.hidden = false; slbl.dataset.k = k; slbl.innerHTML = '<b>' + esc(snapWord(k)) + '</b>' + (mA && !mB ? ' · ' + esc(L(dist3(mA, hoverP)) + (opt.formatLength ? '' : U)) : '');
+        const sr = stage.getBoundingClientRect(), lw = slbl.offsetWidth; slbl.style.left = Math.min(x + 14, sr.width - lw - 6) + 'px'; slbl.style.top = Math.max(4, y + 14) + 'px';
+      } else slbl.hidden = true;
+      mov.innerHTML = h;
     }
+    function showSnap(p) { hoverP = p && meas ? p : null; measEl.dataset.snap = hoverP ? snapWord(hoverP.snap) : ''; if (meas) updateMeasText(); drawOverlay(); }
     function updateMeasText() {
       const sn = measEl.dataset.snap ? ' · snap: ' + measEl.dataset.snap : '';
       if (mA && mB) { const dx = mB.x - mA.x, dy = mB.y - mA.y, dz = mB.z - mA.z;
         measEl.textContent = 'dist ' + L(Math.hypot(dx, dy, dz)) + ' · plan ' + L(Math.hypot(dx, dy)) + ' · ΔZ ' + L(dz) + (opt.formatLength ? '' : U); }
       else measEl.textContent = meas ? (mA ? 'measure: click the second point' : 'measure: click the first point') + sn : '';
     }
-    function updateMeasure() {
-      [markA, markB].forEach(o => { if (o) helpers.remove(o); }); if (measLine) { helpers.remove(measLine); measLine.geometry.dispose(); } markA = markB = measLine = null;
-      if (!MAT) { MAT = new THREE.MeshBasicMaterial({ color: 0xfa9938, depthTest: false }); LMAT = new THREE.LineDashedMaterial({ color: 0xfa9938, depthTest: false }); }
-      const mk = p => { const m = sphere(MAT, B.r * .008); m.position.set(...toW([p.x, p.y, zv(p.z)])); helpers.add(m); return m; };
-      if (mA) markA = mk(mA); if (mB) markB = mk(mB);
-      if (!meas && snapMk) snapMk.visible = false; chip.hidden = !meas;
-      if (mA && mB) { const g = new THREE.BufferGeometry().setFromPoints([markA.position, markB.position]); LMAT.dashSize = B.r * .02; LMAT.gapSize = B.r * .012;
-        measLine = new THREE.Line(g, LMAT); measLine.computeLineDistances(); measLine.renderOrder = 5; helpers.add(measLine);
-      }
-      updateMeasText(); dirty(2);
-    }
+    function updateMeasure() { if (!meas) hoverP = null; chip.hidden = !meas; updateMeasText(); drawOverlay(); dirty(2); }
 
     /* ---------- renderer, controls, render loop ---------- */
     function makeControls() {
@@ -441,7 +452,7 @@
         try {
           last = now; stepTurn(now); const moved = controls.update();
           if (opt.onFrame) opt.onFrame(api, now);
-          if ((moved || tw || autoRot || dirtyFrames > 0 || !drawnOnce) && onScreen) { renderer.render(scene, cam); if (M.cube) drawCube(); if (dirtyFrames > 0) dirtyFrames--; drawnOnce = true; }
+          if ((moved || tw || autoRot || dirtyFrames > 0 || !drawnOnce) && onScreen) { renderer.render(scene, cam); if (M.cube) drawCube(); if (mA || hoverP) drawOverlay(); if (dirtyFrames > 0) dirtyFrames--; drawnOnce = true; }
         } catch (e) { fail('Drawing the model failed.', e); }
       });
       cv.addEventListener('dblclick', () => view('fit'));
@@ -451,6 +462,7 @@
       cv.addEventListener('pointerup', e => { if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) >= MOVE_PX; down = null;
         if (moved || !meas || e.button !== 0) return; const p = snapAt(e.clientX, e.clientY); if (!p) return;
         if (!mA || mB) { mA = p; mB = null; } else mB = p; act('measure point (' + p.snap + ')'); updateMeasure(); });
+      cv.addEventListener('pointerleave', () => { if (hoverP) showSnap(null); });
       let pend = false;
       if (M.probe || M.measure) cv.addEventListener('pointermove', e => { if (pend || e.buttons) return; pend = true; requestAnimationFrame(() => { pend = false;
         if (meas) showSnap(snapAt(e.clientX, e.clientY)); if (!M.probe) return;
@@ -631,7 +643,7 @@
     /* ---------- bars ---------- */
     const barLbl = t => { const s = el('span', 'vz-bar-lbl', esc(t)); s.style.setProperty('--lc', GCOL[t]); return s; };
     const KEYS = {}; let orthoB = null, rotB = null, maxB = null, wfB = null, soB = null, grB = null, bxB = null, meB = null;
-    function setMax(on) { host.classList.toggle('max', on); document.body.classList.toggle('vz-maxed', on); if (maxB) maxB.classList.toggle('on', on); act(on ? 'maximized' : 'left maximize'); setTimeout(resize, 30); }
+    function setMax(on) { host.classList.toggle('max', on); document.body.classList.toggle('vz-maxed', on); if (maxB) { maxB.classList.toggle('on', on); maxB.innerHTML = (on ? 'exit maximize' : 'maximize') + '<kbd>' + (on ? 'esc' : 'X') + '</kbd>'; } act(on ? 'maximized' : 'left maximize'); setTimeout(resize, 30); }
     const vb = bars.view;
     if (M.views || M.ortho || M.autoRotate || M.zoomRegion || M.maximize) vb.append(barLbl('View'));
     let r1 = row(vb);
@@ -655,7 +667,7 @@
     if (M.panelToggle && opt.panel !== false) { const pb = btn(vb, 'panel', 'P', () => setPanelHidden(!host.classList.contains('vz-hidepanel'))); pb.classList.add('vz-panelb', 'vz-push');
       pb.classList.toggle('on', !host.classList.contains('vz-hidepanel')); KEYS.p = () => pb.click();
       function setPanelHidden(h) { host.classList.toggle('vz-hidepanel', h); pb.classList.toggle('on', !h); PS.hide = h || undefined; savePS(); act(h ? 'side panel hidden' : 'side panel shown'); setTimeout(resize, 30); } }
-    if (M.maximize) { maxB = btn(vb, 'maximize', 'X', () => setMax(!host.classList.contains('max'))); if (!vb.querySelector('.vz-panelb')) maxB.classList.add('vz-push'); KEYS.x = () => maxB.click();
+    if (M.maximize) { maxB = btn(vb, 'maximize', 'X', () => setMax(!host.classList.contains('max'))); maxB.classList.add('vz-max'); if (!vb.querySelector('.vz-panelb')) maxB.classList.add('vz-push'); KEYS.x = () => maxB.click();
       maxB.addEventListener('animationend', () => maxB.classList.remove('vz-flash')); }
 
     const db = bars.display;
@@ -800,7 +812,7 @@
       get camera() { return cam; }, get renderer() { return renderer; }, get controls() { return controls; }, get bounds() { return B; },
       setObject, add(obj) { root.add(obj); return refresh({ refit: !hasModel }); }, clear, refresh, view, fit: () => view('fit'),
       setOrtho: setCam, setNav, get nav() { return nav; }, zoomBy, setMode, setLegend, setMaximized: setMax, flash: flashMax, dirty, pick: pickAt, exportSTL, health, toModel: fromW, toWorld: toW,
-      group: (title, color) => grp(title, color), ui: { row, button: btn, range, select, tip: attachTip },
+      group: (title, color, parent) => grp(title, color, parent), ui: { row, button: btn, range, select, tip: attachTip },
       setMeasure: setMeas, get snap() { return Object.assign({}, snapOn); }, setSnap(k, on) { if (k in snapOn) { snapOn[k] = !!on; try { localStorage.setItem(SKEY, JSON.stringify(snapOn)); } catch (e) {} } },
       setSafeGraphics(on) { setSafe(on, 'by the page'); if (started) restart(); health(); }, get safeGraphics() { return safeGfx; },
       setPanelWidth: w => setPW(w, true), log: act,

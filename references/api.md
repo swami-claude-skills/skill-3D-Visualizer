@@ -58,7 +58,7 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 | `v.exportSTL(name)` | Binary STL of the visible model, Z-up, true scale. Saves it as `<name>.stl.zip` (see `zip`) and returns the bare STL Blob. |
 | `v.addButton(bar, {label, key, tip:[title, body], toggle, onClick(on, v)})` | Adds a button to `'view'`, `'display'`, `'light'` or `'section'`, with house tooltip and hot key. |
 | `v.addKey(key, fn)` | Extra hot key (works only while the viewer has focus). |
-| `v.group(title, colour)` | New collapsible side-panel group, title and left edge in `colour` if given; returns its body element. |
+| `v.group(title, colour, parentBody)` | New collapsible side-panel group, title and left edge in `colour` if given; pass another group's body as `parentBody` to nest it. Returns its body element. |
 | `v.setMeasure(on)`, `v.snap`, `v.setSnap(kind, on)` | Measure on or off; read or set the snap kinds (`vertex`, `midpoint`, `edge`, `face`). |
 | `v.setSafeGraphics(on)`, `v.safeGraphics` | Safe graphics (rebuilds the renderer). |
 | `v.setPanelWidth(px)`, `v.log(text)` | Side panel width (240 px to 60 %); add a step to the action trail shown after a graphics reset. |

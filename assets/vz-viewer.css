@@ -144,3 +144,29 @@ body.vz-maxed{overflow:hidden}
 .vz-chk input{accent-color:var(--sc,#00e5ff)}
 .vz-gold{color:var(--vz-mute);text-transform:uppercase;letter-spacing:.08em;font-size:9.5px}
 @media(max-width:520px){.vz-toolchip{font-size:11px}}
+/* measure overlay: screen-size markers, a thick haloed line and labels (drawn over the model) */
+.vz-mov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:visible}
+.vz-ml-halo{stroke:rgba(13,13,15,.85);stroke-width:6;stroke-linecap:round}
+.vz-ml{stroke:#fa9938;stroke-width:3;stroke-linecap:round}
+.vz-ml-live{stroke-dasharray:7 6;stroke-width:2.5;opacity:.95}
+.vz-mpt{fill:#fa9938;stroke:#0d0d0f;stroke-width:2.5}
+.vz-mdist{position:absolute;z-index:4;pointer-events:none;font-family:var(--vz-mono);font-size:12px;font-weight:600;color:#fff;background:rgba(13,13,15,.9);border:1px solid #fa9938;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.vz-mdist[hidden]{display:none}
+.vz-sm{fill:none;stroke-width:2.5;paint-order:stroke;filter:drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1px #000)}
+.vz-sm-vertex{stroke:#00e5ff}.vz-sm-midpoint{stroke:#38fa79}.vz-sm-edge{stroke:#dafa38}.vz-sm-face{stroke:#fa9938}
+.vz-sm-c{fill:#fa9938;stroke:#0d0d0f;stroke-width:1}
+.vz-snaplbl{position:absolute;z-index:4;pointer-events:none;font-family:var(--vz-mono);font-size:11.5px;color:var(--vz-text);background:rgba(13,13,15,.9);border:1px solid var(--k,#fa9938);border-radius:6px;padding:2px 7px;white-space:nowrap}
+.vz-snaplbl[hidden]{display:none}
+.vz-snaplbl b{color:var(--k,#fa9938);font-weight:600}
+.vz-snaplbl[data-k=vertex]{--k:#00e5ff}.vz-snaplbl[data-k=midpoint]{--k:#38fa79}.vz-snaplbl[data-k=edge]{--k:#dafa38}.vz-snaplbl[data-k=face]{--k:#fa9938}
+/* Maximize: green, then red "exit maximize" while maximized (as in the room editor) */
+.vz-btn.vz-max{color:#0d0d0f;background:var(--vz-green);border-color:var(--vz-green);font-weight:600}
+.vz-btn.vz-max:hover{color:#0d0d0f;border-color:var(--vz-green);filter:brightness(1.12)}
+.vz-btn.vz-max kbd{opacity:.7}
+.vz-btn.vz-max.on{color:#fff;background:#ff3b5c;border-color:#ff3b5c}
+.vz-btn.vz-max.on:hover{color:#fff;border-color:#ff3b5c}
+@keyframes vzflashg{0%,100%{box-shadow:none;filter:none}50%{box-shadow:0 0 14px rgba(0,255,136,.9);filter:brightness(1.25)}}
+.vz-btn.vz-max.vz-flash{animation:vzflashg 1.6s ease-in-out 3}
+/* nested panel groups (v.group(title, colour, parentBody)) */
+.vz-grp.vz-sub{background:var(--vz-bg);margin-top:7px;padding:7px 9px}
+.vz-grp.vz-sub .vz-gh{font-size:10px}

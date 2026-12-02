@@ -9,7 +9,7 @@ Swami's 3D visualizer is the viewer first built in the **Image to Relief Generat
 
 ## Getting the files
 
-The source of truth is the GitHub repo **swami-claude-skills/skill-3D-Visualizer-** (`main`; each release is noted in `CHANGELOG.md`). If the files below aren't next to this SKILL.md, attach the repo and clone it (`git clone --depth 1`), then work from the clone. Change the viewer only through a branch and a pull request there, and bump `VERSION`.
+The source of truth is the GitHub repo **swami-claude-skills/skill-3D-Visualizer** (`main`; each release is noted in `CHANGELOG.md`). If the files below aren't next to this SKILL.md, attach the repo and clone it (`git clone --depth 1`), then work from the clone. Change the viewer only through a branch and a pull request there, and bump `VERSION`.
 
 If the repo can't be reached, the live demo page **3D Visualizer** (https://claude.ai/artifact/UByySQtgtxfqAykSDzCQK7) keeps a copy under `skill/`: use the Artifact tool with `action: "read"`, that `url`, and `paths: ["skill/assets/vz-viewer.js", "skill/assets/vz-viewer.css", "skill/assets/vendor/three-r128.min.js", "skill/assets/vendor/OrbitControls-r128.js", "skill/scripts/inline.py", "skill/references/api.md"]`. Check its `VERSION` against the repo's CHANGELOG before relying on it.
 

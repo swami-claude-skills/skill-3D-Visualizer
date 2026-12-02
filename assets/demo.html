@@ -31,6 +31,10 @@
   const sign = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd9b98a, roughness: .7, side: THREE.DoubleSide }));
   window.reliefV = VZ.create('#relief', { up: 'z', units: 'mm', modules: { box: true, exaggerate: true, exportStl: true }, boxLabel: 'stock box', fileName: 'relief' });
   reliefV.setObject(sign);
+  // a page's own panel group with sub-groups (v.group(title, colour, parentBody)), to show open all / close all on nested groups
+  const layers = reliefV.group('Layers', '#dafa38');
+  [['Base slab', '6 mm thick, 200 × 120 mm, the flat back of the sign.'], ['Relief', 'Up to 8 mm above the base: the raised bump and the ripples.']].forEach(([t, d]) => {
+    const b = reliefV.group(t, '#38fa79', layers); b.append(Object.assign(document.createElement('div'), { className: 'vz-note', textContent: d })); });
 
   // 2) a room 5 x 2.7 x 4 m in mm, Y-up like three.js / glTF; no side panel (the page has its own)
   const room = new THREE.Group(), wall = new THREE.MeshStandardMaterial({ color: 0x9aa4b2, roughness: .9, side: THREE.DoubleSide });
