@@ -59,7 +59,9 @@
     measurements: ['Measurements', 'Every distance you have measured: the total, then the X, Y and Z parts. ✕ removes one; clear all removes them all.', '', 'Measure'],
     items: ['Items', 'Every item in the view. Click a row to select it; the eye hides or shows it.', '', 'Items'],
     'item eye': ['Show or hide', 'Hides this item in the view, or shows it again. A hidden item is left out of fit, measure and export.', '', 'Items'],
-    'delete item': ['Delete', 'Removes the selected item from the view. It cannot be undone; open the file again to get it back. Click twice to confirm.', 'Delete · twice', 'Items'],
+    'delete item': ['Delete', 'Deletes the selected item. Undo brings it back.', 'Delete', 'Items'],
+    undo: ['Undo', 'Takes back the last change to the items: a delete, hide or show, rename or opened file.', 'Ctrl/Cmd + Z', 'Items'],
+    redo: ['Redo', 'Does again the change you just undid.', 'Ctrl/Cmd + Shift + Z', 'Items'],
     'centre on it': ['Centre on it', 'Turns the view around the middle of the selected item.', '', 'Items'],
     'fit to it': ['Fit to it', 'Frames the selected item.', '', 'Items'],
     'show all': ['Show all', 'Shows every hidden item again.', '', 'Items'],
@@ -770,6 +772,7 @@
       if (M.panelToggle && opt.panel !== false) o.push(r('hide panel · P', 'hides or shows the side panel; drag its left edge to resize it'));
       if (M.measure) o.push(h('Measure'), r('measure · M', 'click two points; they snap to vertices, edge midpoints, face centers and edges (turn kinds off in the panel); each measurement is kept'),
         r('see-through · V', 'while measuring, snap to points behind the front surface too'), r('Esc', 'cancels the first point; Esc again stops measuring'));
+      if (M.items) o.push(h('Items'), r('click', 'selects the item under the pointer; Esc deselects'), r('Delete', 'deletes the selected item'), r('Cmd + Z · Cmd + Shift + Z', 'undo, redo'));
       (opt.helpRows || []).forEach(x => { if (x.length === 1) o.push(h(esc(x[0]))); else o.push(r(x[0], esc(x[1]))); });
       o.push('<div class="vz-hnote">Keys work after you click inside the 3D view, and never while you\'re typing in a field. Esc closes this list.</div>'); return o.join(''); }
     setHint();
@@ -880,7 +883,15 @@
       if (xrB) xrB.hidden = !meas; if (seeThru) applyMaterials(); act(meas ? 'measure on' : 'measure off'); updateMeasure(); }
     chipB.addEventListener('click', () => setMeas(false));
     /* ---------- items + selection (from the room editor's Items and Selected tabs): each top-level object in the model is an item ---------- */
-    let selObj = null, selBox = null, itemsBody = null, selBody = null, delArm = 0;
+    let selObj = null, selBox = null, itemsBody = null, selBody = null;
+    // history (the room editor's undo / redo): each step knows how to take itself back and do itself again
+    const UNDO = [], REDO = []; let undoB = null, redoB = null;
+    function record(label, undoFn, redoFn) { UNDO.push({ label, undoFn, redoFn }); if (UNDO.length > 80) UNDO.shift(); REDO.length = 0; syncUR(); }
+    function syncUR() { if (undoB) { undoB.disabled = !UNDO.length; attachTip(undoB, '', ['Undo', UNDO.length ? 'Undo: ' + UNDO[UNDO.length - 1].label + '.' : TIPS.undo[1], TIPS.undo[2]]); }
+      if (redoB) { redoB.disabled = !REDO.length; attachTip(redoB, '', ['Redo', REDO.length ? 'Redo: ' + REDO[REDO.length - 1].label + '.' : TIPS.redo[1], TIPS.redo[2]]); } }
+    function undo() { const s = UNDO.pop(); if (!s) return; s.undoFn(); REDO.push(s); act('undo ' + s.label); refresh({ refit: false }); syncUR(); }
+    function redo() { const s = REDO.pop(); if (!s) return; s.redoFn(); UNDO.push(s); act('redo ' + s.label); refresh({ refit: false }); syncUR(); }
+    const putAt = (o, i) => { root.add(o); const c = root.children; c.splice(c.indexOf(o), 1); c.splice(Math.min(i, c.length), 0, o); };
     const items = () => root ? root.children.filter(o => !isHelper(o)) : [];
     const itemOf = o => { for (; o && o.parent && o.parent !== root; o = o.parent); return o && o.parent === root ? o : null; };
     const itemName = (o, i) => o.name || (o.isMesh ? 'Mesh ' : 'Group ') + ((i == null ? items().indexOf(o) : i) + 1);
@@ -894,15 +905,16 @@
       if (selObj && selObj.visible && selObj.parent === root) { const ib = itemBox(selObj); if (ib) { const s = ib.w.getSize(new THREE.Vector3()), c = ib.w.getCenter(new THREE.Vector3());
         selBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(Math.max(s.x, 1e-6), Math.max(s.y, 1e-6), Math.max(s.z, 1e-6))), new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: .9, depthTest: false }));
         selBox.position.copy(c); selBox.renderOrder = 5; selBox.userData.vzHelper = true; helpers.add(selBox); } } dirty(2); }
-    function selectItem(o, quiet) { if (o && o.parent !== root) o = null; if (o === selObj) return; selObj = o; delArm = 0; drawSel(); renderItems();
+    function selectItem(o, quiet) { if (o && o.parent !== root) o = null; if (o === selObj) return; selObj = o; drawSel(); renderItems();
       if (o && !quiet) { act('selected ' + itemName(o)); if (selBody && opt.panel !== false && !host.classList.contains('vz-hidepanel')) selectTab(selBody._grp, true); }
       if (opt.onSelect) opt.onSelect(o, api); }
-    function deleteItem(o) { if (!o || o.parent !== root) return; const n = itemName(o); if (o === selObj) selectItem(null, true); root.remove(o);
-      o.traverse(m => { if (m.geometry) m.geometry.dispose(); }); act('deleted ' + n); toast('Deleted ' + n + '.'); refresh({ refit: false }); }
-    function setShown(o, v) { o.visible = v; act((v ? 'showed ' : 'hid ') + itemName(o)); refresh({ refit: false }); }
+    function deleteItem(o) { if (!o || o.parent !== root) return; const n = itemName(o), i = root.children.indexOf(o); if (o === selObj) selectItem(null, true); root.remove(o);
+      record('delete ' + n, () => putAt(o, i), () => root.remove(o)); act('deleted ' + n); refresh({ refit: false }); }
+    function setShown(o, v, quiet) { o.visible = v; if (!quiet) record((v ? 'show ' : 'hide ') + itemName(o), () => { o.visible = !v; }, () => { o.visible = v; }); act((v ? 'showed ' : 'hid ') + itemName(o)); refresh({ refit: false }); }
     function renderItems() {
       if (itemsBody) { const list = items(); itemsBody.innerHTML = ''; itemsBody.append(el('div', 'vz-note', list.length ? list.length + (list.length > 1 ? ' items' : ' item') + '. Click a row to select it; the eye hides or shows it.' : 'No items. Open a model in the Import tab, or drop a file on the 3D view.'));
-        if (list.some(o => !o.visible)) { const b = btn(row(itemsBody), 'show all', '', () => { list.forEach(o => o.visible = true); act('showed all items'); refresh({ refit: false }); }); b.classList.add('vz-small'); }
+        if (list.some(o => !o.visible)) { btn(row(itemsBody), 'show all', '', () => { const hid = list.filter(o => !o.visible); hid.forEach(o => o.visible = true);
+          record('show all', () => hid.forEach(o => o.visible = false), () => hid.forEach(o => o.visible = true)); act('showed all items'); refresh({ refit: false }); }); }
         const ls = el('div', 'vz-ilist'); itemsBody.append(ls);
         list.forEach((o, i) => { const ib = itemBox(o), r = el('div', 'vz-irow' + (o === selObj ? ' on' : '') + (o.visible ? '' : ' off'));
           const eye = el('button', 'vz-eye', o.visible ? '👁' : '–'); eye.type = 'button'; eye.setAttribute('aria-label', (o.visible ? 'Hide ' : 'Show ') + itemName(o, i)); attachTip(eye, 'item eye');
@@ -913,17 +925,18 @@
         if (!o) { selBody.append(el('div', 'vz-note', 'Nothing selected. Click an item in the 3D view or in the Items tab.')); return; }
         const ib = itemBox(o); let tris = 0; o.traverse(m => { if ((m.isMesh || m.isInstancedMesh) && m.geometry && m.geometry.attributes.position) { const g = m.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1); } });
         const nr = row(selBody, 'name'), ni = el('input', 'vz-text'); ni.type = 'text'; ni.value = o.name || ''; ni.placeholder = itemName(o); nr.append(ni); attachTip(nr, '', ['Name', 'The name of this item, shown in the Items tab and when you point at it. Press Enter or click away to apply.', '']);
-        ni.addEventListener('change', () => { o.name = ni.value.trim(); act('renamed an item'); renderItems(); }); ni.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') ni.blur(); });
+        ni.addEventListener('change', () => { const was = o.name, now = ni.value.trim(); if (was === now) return; o.name = now; record('rename ' + (was || itemName(o)), () => { o.name = was; }, () => { o.name = now; }); act('renamed an item'); renderItems(); }); ni.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') ni.blur(); });
         const st = el('div', 'vz-stats'); st.innerHTML = ib ? 'size <b>' + ib.s.map(v => fmt(v, 1)).join(' × ') + esc(U) + '</b> (X × Y × Z)<br>centre <b>' + ib.c.map(v => fmt(v, 1)).join(', ') + '</b><br>from <b>' + ib.min.map(v => fmt(v, 1)).join(', ') + '</b> to <b>' + ib.max.map(v => fmt(v, 1)).join(', ') + '</b><br>triangles <b>' + Math.round(tris).toLocaleString() + '</b>' + (o.visible ? '' : '<br><span class="vz-warn">hidden</span>') : 'This item has no geometry.'; selBody.append(st);
         const r1 = row(selBody); btn(r1, o.visible ? 'hide' : 'show', '', () => setShown(o, !o.visible), 'item eye');
         if (ib) { btn(r1, 'centre on it', '', () => focusAt(ib.w.getCenter(new THREE.Vector3()))); btn(r1, 'fit to it', '', () => fitItem(o)); }
-        const r2 = row(selBody), db = btn(r2, 'delete', '', () => armDelete(), 'delete item'); db.classList.add('vz-danger'); if (delArm) { db.classList.add('on'); db.textContent = 'click again to delete'; }
+        const r2 = row(selBody), db = btn(r2, 'delete', 'Delete', () => deleteItem(o), 'delete item'); db.classList.add('vz-danger');
         btn(r2, 'deselect', 'Esc', () => selectItem(null)); }
     }
-    function armDelete() { if (!selObj) return; if (delArm && performance.now() - delArm < 4000) { deleteItem(selObj); return; } delArm = performance.now(); renderItems();
-      toast('Delete ' + itemName(selObj) + '? It cannot be undone. Click delete again, or press Delete again, within 4 seconds.'); setTimeout(() => { if (delArm && performance.now() - delArm >= 4000) { delArm = 0; renderItems(); } }, 4100); }
     function fitItem(o) { const ib = itemBox(o); if (!ib || !controls) return; const keep = B; B = { min: ib.min, max: ib.max, c: ib.c, s: ib.s, r: Math.max(1e-6, Math.hypot(...ib.s) / 2) }; view('fit'); B = keep; act('fit to ' + itemName(o)); }
-    if (M.items) { KEYS.delete = KEYS.backspace = () => { if (selObj) armDelete(); };
+    if (M.items) { KEYS.delete = KEYS.backspace = () => { if (selObj) deleteItem(selObj); };
+      // ↶ undo / ↷ redo in the View bar, before hide panel, as in the room editor's toolbar
+      const ur = row(bars.view), pushB = bars.view.querySelector('.vz-push'); if (pushB) bars.view.insertBefore(ur, pushB);
+      undoB = btn(ur, '↶ undo', '', undo, 'undo'); redoB = btn(ur, '↷ redo', '', redo, 'redo'); syncUR();
       if (opt.panel !== false) { itemsBody = grp('Items', '#00e5ff', null, 'everything in the view, one row per item. Click a row to select it; the eye hides it or shows it again.');
         selBody = grp('Selected', '#60a5fa', null, 'the item you clicked, in the 3D view or in the Items tab: its name, size and position, and buttons to hide, centre on, fit to or delete it.'); } }
 
@@ -980,7 +993,9 @@
         const wrap = new THREE.Group(), inner = new THREE.Group(); inner.add(res.obj); wrap.add(inner); wrap.name = file.name.replace(/\.[^.]+$/, '');
         inner.scale.setScalar(UF[UNITS] ? UF[u] / UF[UNITS] : 1);   // file units -> this viewer's units
         if (upZ !== (UP === 'z')) inner.rotation.x = upZ ? -Math.PI / 2 : Math.PI / 2;   // file up axis -> this viewer's up axis
-        if (o2.as === 'add' && hasModel) api.add(wrap); else setObject(wrap);
+        const before = items(); if (o2.as === 'add' && hasModel) api.add(wrap); else setObject(wrap, { keepHistory: true });
+        const replaced = o2.as === 'add' && before.length ? [] : before;
+        record('open ' + file.name, () => { root.remove(wrap); replaced.forEach(x => root.add(x)); }, () => { replaced.forEach(x => root.remove(x)); root.add(wrap); });
         const msg = 'Opened ' + file.name + ' (' + u + ', ' + (upZ ? 'Z' : 'Y') + ' up): ' + fmt(B.s[0], 1) + ' × ' + fmt(B.s[1], 1) + ' × ' + fmt(B.s[2], 1) + U + '.';
         if (impStat) impStat.textContent = msg; toast(msg); act('opened ' + file.name); if (opt.onImport) opt.onImport(wrap, { file, units: u, upZ }, api); return wrap;
       } catch (e) { console.warn('VZ import failed', e); const m = 'Could not open ' + file.name + ': ' + (e && e.message || e) + '.'; if (impStat) impStat.innerHTML = '<span class="vz-warn">' + esc(m) + '</span>'; toast(m); return null; }
@@ -1066,6 +1081,8 @@
 
     /* ---------- hot keys: only while the viewer has focus ---------- */
     stage.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && M.items && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) redo(); else undo(); return; }
+      if ((e.ctrlKey || e.metaKey) && M.items && e.key.toLowerCase() === 'y') { e.preventDefault(); e.stopPropagation(); redo(); return; }
       if (e.ctrlKey || e.metaKey) return;
       if (M.zoomButtons && /^(Equal|Minus|NumpadAdd|NumpadSubtract)$/.test(e.code)) { e.preventDefault(); e.stopPropagation(); zoomBy(Math.pow(/Minus|Subtract/.test(e.code) ? 1.15 : 1 / 1.15, zoomMult(e))); return; }
       if (e.altKey) return; const k = e.key.toLowerCase();
@@ -1088,7 +1105,7 @@
     /* ---------- model in / out ---------- */
     let hasModel = false;
     function setObject(obj, o2) {
-      o2 = o2 || {}; clear(true); if (obj) root.add(obj); return refresh({ refit: o2.refit !== false });
+      o2 = o2 || {}; if (!o2.keepHistory) { UNDO.length = REDO.length = 0; syncUR(); } clear(true); if (obj) root.add(obj); return refresh({ refit: o2.refit !== false });
     }
     function clear(keep) { [...root.children].forEach(c => root.remove(c)); hasModel = false; mA = null; MS.length = 0; if (!keep) refresh(); }
     function refresh(o2) {
@@ -1110,7 +1127,7 @@
       setMeasure: setMeas, get snap() { return Object.assign({}, snapOn); }, setSnap(k, on) { if (k in snapOn) { snapOn[k] = !!on; try { localStorage.setItem(SKEY, JSON.stringify(snapOn)); } catch (e) {} } },
       setSafeGraphics(on) { setSafe(on, 'by the page'); if (started) restart(); health(); }, get safeGraphics() { return safeGfx; },
       setPanelWidth: w => setPW(w, true), log: act, toast, snapshot, importFile,
-      get items() { return items(); }, get selected() { return selObj; }, select: o => selectItem(o), deleteItem, setItemVisible: setShown, focus: w => focusAt(w),
+      get items() { return items(); }, get selected() { return selObj; }, undo, redo, select: o => selectItem(o), deleteItem, setItemVisible: setShown, focus: w => focusAt(w),
       get measurements() { const P = p => ({ x: p.x, y: p.y, z: p.z, snap: p.snap }); return MS.map(m => ({ a: P(m.a), b: P(m.b), dist: dist3(m.a, m.b) })); },
       clearMeasurements: clearMeasures, setSeeThrough(on) { if (xrB && !!on !== seeThru) xrB.click(); },
       addButton(barName, s) { const b = btn(row(bars[barName] || bars.display), s.label, s.key || '', () => { if (s.toggle) b.classList.toggle('on'); s.onClick && s.onClick(b.classList.contains('on'), api); dirty(3); });
@@ -1172,7 +1189,7 @@
     const M = Object.assign({}, MODULES, modules || {}), pick = [['mouse', 1], ['orbit', M.nav], ['pan', M.nav], ['zoom +', M.zoomButtons], ['zoom −', M.zoomButtons], ['how to move', M.help], ['probe', M.probe], ['iso', M.views], ['top', M.views], ['front', M.views], ['right', M.views], ['back', M.views], ['left', M.views], ['fit', M.views],
       ['view cube', M.cube], ['ortho', M.ortho], ['auto-rotate', M.autoRotate], ['zoom region', M.zoomRegion], ['maximize', M.maximize], ['shading', M.shading], ['surface', M.solid],
       ['wireframe', M.wireframe], ['solid', M.solid], ['box', M.box], ['grid + axes', M.grid], ['Z exaggerate', M.exaggerate], ['azimuth', M.light], ['elevation', M.light], ['intensity', M.light],
-      ['section cut', M.section], ['items', M.items], ['delete item', M.items], ['measure', M.measure], ['measurements', M.measure], ['see-through', M.measure], ['open a model', M.importFiles], ['export', M.exportStl], ['snapshot', M.snapshot], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
+      ['section cut', M.section], ['items', M.items], ['delete item', M.items], ['undo', M.items], ['redo', M.items], ['measure', M.measure], ['measurements', M.measure], ['see-through', M.measure], ['open a model', M.importFiles], ['export', M.exportStl], ['snapshot', M.snapshot], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
     const rows = pick.filter(p => p[1]).map(p => TIPS[p[0]]).concat(extraRows || []);
     const col = GCOL;
     return '<table><thead><tr><th>Control</th><th>Group</th><th>What it does</th><th>Hot key</th></tr></thead><tbody>' +
