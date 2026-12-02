@@ -62,6 +62,7 @@
     'turn right': ['Rotate', 'Rotate 15° clockwise. Key: R.', 'R', 'Selected'],
     'to floor': ['Drop to floor', 'Set the elevation to the floor so the item sits on it.', '', 'Selected'],
     'reset size': ['Reset size', 'Set the size back to the item\'s own size, as it was opened.', '', 'Selected'],
+    transform: ['Transform', 'Turns moving, rotating and resizing the selected item on or off. Off by default, so dragging the model always turns the view. If the selected item is locked, you are offered to unlock it.', 'T', 'View'],
     'move item': ['Move, rotate, resize', 'Drag the selected item to move it. While dragging, hold Shift to keep one direction, Option to move up/down, Cmd to rotate (Shift+Cmd 1°). Drag a cube on a face to resize; Option resizes both sides, Shift resizes evenly in every direction. Arrows nudge it (Shift: 10×); R rotates 15°.', '', 'Selected'],
     'lock all': ['Lock all', 'Locks every item, so none can be moved, turned or resized.', '', 'Items'],
     'unlock all': ['Unlock all', 'Unlocks every item.', '', 'Items'],
@@ -238,7 +239,9 @@
     const q = s => hud.querySelector(s);
     // a message over the view that fades after a few seconds (the room editor's toast), with an × to close it now
     const toastEl = el('div', 'vz-toast'); toastEl.setAttribute('role', 'status'); stage.append(toastEl); let toastT = 0;
-    function toast(t, ms) { clearTimeout(toastT); toastEl.textContent = t; const x = el('button', 'vz-toastx', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close this message');
+    function toast(t, ms, action) { clearTimeout(toastT); toastEl.textContent = t;
+      if (action) { const a = el('button', 'vz-btn vz-toasta', esc(action.label)); a.type = 'button'; a.addEventListener('click', () => { clearTimeout(toastT); toastEl.classList.remove('show'); action.fn(); }); toastEl.append(a); }
+      const x = el('button', 'vz-toastx', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close this message');
       x.addEventListener('click', () => { clearTimeout(toastT); toastEl.classList.remove('show'); }); toastEl.append(x); toastEl.classList.add('show');
       toastT = setTimeout(() => toastEl.classList.remove('show'), ms || 5200); }
     // the name of the part under the pointer, next to the pointer (opt.hoverText(pick, api) can give its own text)
@@ -340,6 +343,7 @@
       return true;
     }
     const zv = z => floorZ + (z - floorZ) * EX;               // true model z -> displayed model z
+    let tfOn = !!opt.transformOn, tfB = null;   // transform on/off (toolbar), off by default
     let floorZ = 0, handleG = null, handleHot = null, tdrag = null;   // transform handles (see "transform" below)
     const showB = () => ({ min: [B.min[0], B.min[1], zv(B.min[2])], max: [B.max[0], B.max[1], zv(B.max[2])] });
     const centerW = () => { const s = showB(); return new THREE.Vector3(...toW([(s.min[0] + s.max[0]) / 2, (s.min[1] + s.max[1]) / 2, (s.min[2] + s.max[2]) / 2])); };
@@ -794,7 +798,7 @@
       if (M.measure) o.push(h('Measure'), r('measure · M', 'click two points; they snap to vertices, edge midpoints, face centers and edges (turn kinds off in the panel); each measurement is kept'),
         r('see-through · V', 'while measuring, snap to points behind the front surface too'), r('Esc', 'cancels the first point; Esc again stops measuring'));
       if (M.items) o.push(h('Items'), r('click', 'selects the item under the pointer; Esc deselects'));
-      if (M.items && M.transform) o.push(r('drag', 'moves the selected item on the floor plane'), r('while dragging: Shift', 'locks the move to left ↔ right (X) or back ↕ front (Y)'), r('while dragging: Option', 'moves it up and down'),
+      if (M.items && M.transform) o.push(r('transform · T', 'turns moving, rotating and resizing on or off (off to start)'), r('drag', 'with transform on, moves the selected item on the floor plane'), r('while dragging: Shift', 'locks the move to left ↔ right (X) or back ↕ front (Y)'), r('while dragging: Option', 'moves it up and down'),
         r('while dragging: Cmd', 'turns it in 15° steps; with Shift, 1° steps'), r('drag a face cube', 'resizes that side; Option resizes both sides; Shift resizes evenly in every direction'), r('arrows', 'nudge by 1' + U + '; Shift nudges 10' + U), r('R · Shift + R', 'rotate 15° one way or the other'));
       if (M.items) o.push(r('Delete', 'deletes the selected item'), r('Cmd + Z · Cmd + Shift + Z', 'undo, redo'));
       (opt.helpRows || []).forEach(x => { if (x.length === 1) o.push(h(esc(x[0]))); else o.push(r(x[0], esc(x[1]))); });
@@ -935,7 +939,7 @@
       if (selObj && selObj.visible && selObj.parent === root) { const ib = itemBox(selObj); if (ib) { const s = ib.w.getSize(new THREE.Vector3()), c = ib.w.getCenter(new THREE.Vector3());
         selBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(Math.max(s.x, 1e-6), Math.max(s.y, 1e-6), Math.max(s.z, 1e-6))), new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: .9, depthTest: false }));
         selBox.position.copy(c); selBox.renderOrder = 5; selBox.userData.vzHelper = true; helpers.add(selBox); } } drawHandles(); dirty(2); }
-    function selectItem(o, quiet) { if (o && o.parent !== root) o = null; if (o === selObj) return; selObj = o; drawSel(); renderItems();
+    function selectItem(o, quiet) { if (o && o.parent !== root) o = null; if (o === selObj) return; selObj = o; drawSel(); renderItems(); if (o && tfOn && isLocked(o)) lockAsk();
       if (o && !quiet) { act('selected ' + itemName(o)); if (selBody && opt.panel !== false && !host.classList.contains('vz-hidepanel')) selectTab(selBody._grp, true); }
       if (opt.onSelect) opt.onSelect(o, api); }
     function deleteItem(o) { if (!o || o.parent !== root) return; const n = itemName(o), i = root.children.indexOf(o); if (o === selObj) selectItem(null, true); root.remove(o);
@@ -974,7 +978,7 @@
           lb.addEventListener('click', e => { e.stopPropagation(); setLocked(o, !lk); });
           const nm = el('span', 'vz-iname'); nm.textContent = itemName(o, i); const sz = el('span', 'vz-isub'); sz.textContent = ib ? ib.s.map(v => fmt(v, 1)).join(' × ') + U : 'empty';
           r.append(eye, lb, nm); if (lk) r.append(el('span', 'vz-ilock', '· locked')); r.append(sz); r.addEventListener('click', () => selectItem(o)); ls.append(r); }); }
-      if (selBody) { const o = selObj, key = o ? [o.uuid, isLocked(o), o.visible, o.name].join('|') : '';
+      if (selBody) { const o = selObj, key = o ? [o.uuid, isLocked(o), o.visible, o.name, tfOn].join('|') : '';
         if (o && selBody._key === key && selBody._upd) { selBody._upd(); return; }   // same item: update the readouts in place, so a field being edited (and its spinner) keeps working
         selBody.innerHTML = ''; selBody._key = key; const ups = []; selBody._upd = () => ups.forEach(f => f());
         if (!o) { selBody.append(el('div', 'vz-note', 'Nothing selected. Click an item in the 3D view or in the Items tab.')); return; }
@@ -1000,7 +1004,7 @@
     const MOVE_HINT = 'Drag to move. While dragging, hold Shift to keep one direction, Option to move up/down, Cmd to rotate (Shift+Cmd 1°).';
     const DRAG_KEYS = 'Shift: lock direction · Option: up/down · Cmd: rotate (Shift+Cmd 1°)';
     const AXW = new THREE.Vector3(...toW([1, 0, 0])), AYW = new THREE.Vector3(...toW([0, 1, 0])), D2R = Math.PI / 180;
-    const canMove = () => !!(M.transform && M.items && selObj && selObj.parent === root && selObj.visible && !isLocked(selObj) && !meas);
+    const canMove = () => !!(M.transform && M.items && tfOn && selObj && selObj.parent === root && selObj.visible && !isLocked(selObj) && !meas);
     const tSnap = o => ({ p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), r: o.userData.vzRot || 0 });
     const tPut = (o, t) => { o.position.copy(t.p); o.quaternion.copy(t.q); o.scale.copy(t.s); o.userData.vzRot = t.r; o.updateMatrixWorld(true); };
     const toLoc = w => w.clone().divide(root.scale);   // a world move -> a move in the model root (root only scales the up axis)
@@ -1107,12 +1111,12 @@
     // the Selected tab's fields, as the room editor's: X, Y, elevation, width, depth, height, rotation, scale
     function tfFields(o, ups) { if (!tFrame(o)) return; const lk = isLocked(o), box = el('div', 'vz-tfields'); selBody.append(box);
       const num = v => String(+(+v).toFixed(Math.max(DEC, 2)));
-      const fld = (lbl, get, tip, apply) => { const l = el('label', 'vz-tf'), s = el('span', '', esc(lbl)), i = el('input', 'vz-text'); i.type = 'number'; i.step = 'any'; i.disabled = lk;
+      const fld = (lbl, get, tip, apply) => { const l = el('label', 'vz-tf'), s = el('span', '', esc(lbl)), i = el('input', 'vz-text'); i.type = 'number'; i.step = 'any'; i.disabled = lk || !tfOn;
         const show = () => { if (document.activeElement !== i || tdrag) i.value = num(get()); }; i.value = num(get()); ups.push(show);
         i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') i.blur(); });
         i.addEventListener('blur', () => { i.value = num(get()); });
         i.addEventListener('change', () => { const n = parseFloat(i.value); if (!isFinite(n)) { i.value = num(get()); return; } if (Math.abs(n - get()) > 1e-9) apply(n); });
-        l.append(s, i); box.append(l); attachTip(l, '', [lbl, tip + (lk ? ' Unlock the item to change it.' : ''), '']); };
+        l.append(s, i); box.append(l); attachTip(l, '', [lbl, tip + (lk ? ' Unlock the item to change it.' : !tfOn ? ' Turn on transform (T) in the View bar to change it.' : ''), '']); };
       const ibC = k => { const b = itemBox(o); return b ? (k === 2 ? b.min[2] : b.c[k]) : 0; };
       const mv = (k, n) => { const dm = [0, 0, 0]; dm[k] = n - ibC(k); moveItem(o, new THREE.Vector3(...toW(dm)).multiply(root.scale), 'move ' + itemName(o)); };
       fld('X', () => ibC(0), 'X: distance from the origin to the item\'s centre, left to right' + U + '.', n => mv(0, n));
@@ -1125,13 +1129,19 @@
       if (!o.userData.vzS0) o.userData.vzS0 = o.scale.clone();
       const pct = () => o.scale.x / (o.userData.vzS0.x || 1) * 100;
       fld('Scale (%)', pct, 'Scale: 100% is the item\'s own size, as it was opened. Changes every side together, about the centre.', n => { if (n <= 0) return renderItems(); const b = tSnap(o), r = n / pct(); scaleAbout(o, [r, r, r], tFrame(o).c, b); tCommit(o, b, 'scale ' + itemName(o)); });
-      const ra = row(selBody); [['⟲ 15°', -15, 'turn left'], ['⟳ 15°', 15, 'turn right']].forEach(([t, a, tk]) => { const b = btn(ra, t, '', () => turnItem(a), tk); b.disabled = lk; });
-      const fb = btn(ra, 'drop to floor', '', () => { const others = items().filter(x => x !== o && x.visible).map(itemBox).filter(Boolean), fl = others.length ? Math.min(...others.map(x => x.min[2])) : 0; mv(2, fl); }, 'to floor'); fb.disabled = lk;
-      const rb = btn(ra, 'reset size', '', () => { const b = tSnap(o), s0 = o.userData.vzS0; scaleAbout(o, [s0.x / o.scale.x, s0.y / o.scale.y, s0.z / o.scale.z], tFrame(o).c, b); tCommit(o, b, 'reset size of ' + itemName(o)); }, 'reset size'); rb.disabled = lk; }
+      const ra = row(selBody); [['⟲ 15°', -15, 'turn left'], ['⟳ 15°', 15, 'turn right']].forEach(([t, a, tk]) => { const b = btn(ra, t, '', () => turnItem(a), tk); b.disabled = lk || !tfOn; });
+      const fb = btn(ra, 'drop to floor', '', () => { const others = items().filter(x => x !== o && x.visible).map(itemBox).filter(Boolean), fl = others.length ? Math.min(...others.map(x => x.min[2])) : 0; mv(2, fl); }, 'to floor'); fb.disabled = lk || !tfOn;
+      const rb = btn(ra, 'reset size', '', () => { const b = tSnap(o), s0 = o.userData.vzS0; scaleAbout(o, [s0.x / o.scale.x, s0.y / o.scale.y, s0.z / o.scale.z], tFrame(o).c, b); tCommit(o, b, 'reset size of ' + itemName(o)); }, 'reset size'); rb.disabled = lk || !tfOn; }
+    // A locked item can't be moved: say so, with a button that unlocks it (undoable)
+    function lockAsk() { const o = selObj; if (!o || !isLocked(o)) return; toast(itemName(o) + ' is locked, so it can\'t be moved, rotated or resized.', 9000, { label: 'unlock', fn: () => { if (selObj === o) setLocked(o, false); } }); }
+    function setTF(on) { tfOn = !!on; if (tfB) tfB.classList.toggle('on', tfOn); act(tfOn ? 'transform on' : 'transform off'); stage.classList.remove('vz-grabit', 'vz-rs-ew', 'vz-rs-ns'); drawSel(); renderItems();
+      if (!tfOn) { tfHint(); return; }
+      if (!selObj) toast('Transform is on. Click an item to select it, then drag it to move it, or drag a cube on a face to resize it.'); else if (isLocked(selObj)) lockAsk(); }
     function fitItem(o) { const ib = itemBox(o); if (!ib || !controls) return; const keep = B; B = { min: ib.min, max: ib.max, c: ib.c, s: ib.s, r: Math.max(1e-6, Math.hypot(...ib.s) / 2) }; view('fit'); B = keep; act('fit to ' + itemName(o)); }
     if (M.items) { KEYS.delete = KEYS.backspace = () => { if (selObj) deleteItem(selObj); };
       // ↶ undo / ↷ redo in the View bar, before hide panel, as in the room editor's toolbar
       const ur = row(bars.view), pushB = bars.view.querySelector('.vz-push'); if (pushB) bars.view.insertBefore(ur, pushB);
+      if (M.transform) { tfB = btn(ur, 'transform', 'T', () => setTF(!tfOn), 'transform'); tfB.classList.toggle('on', tfOn); KEYS.t = () => tfB.click(); }
       undoB = btn(ur, '↶ undo', '', undo, 'undo'); redoB = btn(ur, '↷ redo', '', redo, 'redo'); syncUR();
       if (opt.panel !== false) { itemsBody = grp('Items', '#00e5ff', null, 'everything in the view, one row per item. Click a row to select it; the eye hides it or shows it again.');
         selBody = grp('Selected', '#60a5fa', null, 'the item you clicked, in the 3D view or in the Items tab: its name, size and position, and buttons to hide, centre on, fit to or delete it.'); } }
@@ -1324,7 +1334,7 @@
       setMeasure: setMeas, get snap() { return Object.assign({}, snapOn); }, setSnap(k, on) { if (k in snapOn) { snapOn[k] = !!on; try { localStorage.setItem(SKEY, JSON.stringify(snapOn)); } catch (e) {} } },
       setSafeGraphics(on) { setSafe(on, 'by the page'); if (started) restart(); health(); }, get safeGraphics() { return safeGfx; },
       setPanelWidth: w => setPW(w, true), log: act, toast, snapshot, importFile,
-      get items() { return items(); }, get selected() { return selObj; }, undo, redo, select: o => selectItem(o), deleteItem, setItemVisible: setShown, setItemLocked: (o, v) => setLocked(o, v), isLocked, rotateItem: deg => turnItem(deg), moveItem: (o, dx, dy, dz) => isLocked(o) ? null : moveItem(o, new THREE.Vector3(...toW([dx || 0, dy || 0, dz || 0])).multiply(root.scale), 'move ' + itemName(o)), focus: w => focusAt(w),
+      get items() { return items(); }, get selected() { return selObj; }, undo, redo, select: o => selectItem(o), deleteItem, setItemVisible: setShown, setItemLocked: (o, v) => setLocked(o, v), isLocked, rotateItem: deg => turnItem(deg), setTransform: on => setTF(on), get transform() { return tfOn; }, moveItem: (o, dx, dy, dz) => isLocked(o) ? null : moveItem(o, new THREE.Vector3(...toW([dx || 0, dy || 0, dz || 0])).multiply(root.scale), 'move ' + itemName(o)), focus: w => focusAt(w),
       get measurements() { const P = p => ({ x: p.x, y: p.y, z: p.z, snap: p.snap }); return MS.map(m => ({ a: P(m.a), b: P(m.b), dist: dist3(m.a, m.b) })); },
       clearMeasurements: clearMeasures, setSeeThrough(on) { if (xrB && !!on !== seeThru) xrB.click(); },
       addButton(barName, s) { const b = btn(row(bars[barName] || bars.display), s.label, s.key || '', () => { if (s.toggle) b.classList.toggle('on'); s.onClick && s.onClick(b.classList.contains('on'), api); dirty(3); });
@@ -1386,7 +1396,7 @@
     const M = Object.assign({}, MODULES, modules || {}), pick = [['mouse', 1], ['orbit', M.nav], ['pan', M.nav], ['zoom +', M.zoomButtons], ['zoom −', M.zoomButtons], ['how to move', M.help], ['probe', M.probe], ['iso', M.views], ['top', M.views], ['front', M.views], ['right', M.views], ['back', M.views], ['left', M.views], ['fit', M.views],
       ['view cube', M.cube], ['ortho', M.ortho], ['auto-rotate', M.autoRotate], ['zoom region', M.zoomRegion], ['maximize', M.maximize], ['shading', M.shading], ['surface', M.solid],
       ['wireframe', M.wireframe], ['solid', M.solid], ['box', M.box], ['grid + axes', M.grid], ['Z exaggerate', M.exaggerate], ['azimuth', M.light], ['elevation', M.light], ['intensity', M.light],
-      ['section cut', M.section], ['items', M.items], ['delete item', M.items], ['move item', M.items && M.transform], ['undo', M.items], ['redo', M.items], ['measure', M.measure], ['measurements', M.measure], ['see-through', M.measure], ['open a model', M.importFiles], ['export', M.exportStl], ['snapshot', M.snapshot], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
+      ['section cut', M.section], ['items', M.items], ['delete item', M.items], ['transform', M.items && M.transform], ['move item', M.items && M.transform], ['undo', M.items], ['redo', M.items], ['measure', M.measure], ['measurements', M.measure], ['see-through', M.measure], ['open a model', M.importFiles], ['export', M.exportStl], ['snapshot', M.snapshot], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
     const rows = pick.filter(p => p[1]).map(p => TIPS[p[0]]).concat(extraRows || []);
     const col = GCOL;
     return '<table><thead><tr><th>Control</th><th>Group</th><th>What it does</th><th>Hot key</th></tr></thead><tbody>' +

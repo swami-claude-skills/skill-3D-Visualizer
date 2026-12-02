@@ -43,6 +43,7 @@ The 3D scene starts the first time the frame is visible, so a viewer inside a co
 | `xrayKey` | `'vz.xray'` | localStorage key for see-through measuring (V). |
 | `wireColor`, `wireColorKey` | `'#00e5ff'`, `'vz.wireColor'` | Wireframe line colour, and the localStorage key that remembers the colour picked in the swatch. |
 | `startLocked` | `true` | Items start locked (🔒), so they can't be dragged until unlocked. `false` starts them unlocked. |
+| `transformOn` | `false` | Starts with the transform button (T) on, so the selected item can be dragged, resized and nudged at once. |
 | `hoverText(pick, v)` | the part's `name` | Text shown beside the pointer for the part under it: a string, `{ title, sub }`, or `null` for nothing. Without it, the nearest named parent of the mesh is shown. |
 | `gfxKey`, `trailKey` | `'vz.gfx'`, `'vz.trail'` | localStorage keys for safe graphics and the reset log kept across reloads. |
 | `object` | none | A model to show right away. |
@@ -69,7 +70,7 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 | `v.group(title, colour, parentBody, tip)` | Without `parentBody`: a new side-panel **tab** (chip in `colour`, else the next tab colour). With another group's body as `parentBody`: a collapsible sub-section row inside it. `tip` is what it holds, written to follow "Title: " (e.g. `'the parts the relief is built from.'`); the tab or row title shows it room-style, and "the Title tab" in any tooltip shows in the tab's colour. Returns its body element. |
 | `v.setMeasure(on)`, `v.snap`, `v.setSnap(kind, on)` | Measure on or off; read or set the snap kinds (`vertex`, `midpoint`, `center`, `edge`, `face`). |
 | `v.measurements`, `v.clearMeasurements()`, `v.setSeeThrough(on)` | Every kept measurement `{ a, b, dist }` (model frame, true scale); clear them; see-through snapping while measuring. |
-| `v.rotateItem(deg)`, `v.moveItem(obj, dx, dy, dz)` | Turn the selected item about its centre (clockwise from above), or move an item in model units; both go into undo. A locked item doesn't move. |
+| `v.rotateItem(deg)`, `v.moveItem(obj, dx, dy, dz)`, `v.setTransform(on)`, `v.transform` | Transform on or off (the T button); Turn the selected item about its centre (clockwise from above), or move an item in model units; both go into undo. A locked item doesn't move. |
 | `v.items`, `v.selected`, `v.select(obj)`, `v.deleteItem(obj)`, `v.setItemVisible(obj, on)`, `v.setItemLocked(obj, on)`, `v.isLocked(obj)`, `v.undo()`, `v.redo()` | The model's top-level objects, the selection, and the item history (deletes, hide / show, lock / unlock, renames and opened files undo with Ctrl/Cmd + Z); option `onSelect(obj, v)` hears selection changes. |
 | `v.importFile(file, {units, up, as})` | Opens a `File` as the Import tab does; resolves to the new group or `null`. |
 | `v.snapshot(name)` | Saves the 3D view as `<name>-view.png` (PNG is on the claude.ai downloads allowlist, no zip needed); resolves to the PNG Blob. |

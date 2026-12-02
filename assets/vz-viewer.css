@@ -287,3 +287,4 @@ input.vz-color{width:26px;height:22px;padding:0;border:1px solid var(--vz-border
 input.vz-color::-webkit-color-swatch-wrapper{padding:2px}
 input.vz-color::-webkit-color-swatch{border:none;border-radius:3px}
 input.vz-color::-moz-color-swatch{border:none;border-radius:3px}
+.vz-toast .vz-toasta{margin:0 0 0 8px;display:inline-block;color:var(--vz-cyan);border-color:var(--vz-cyan)}   /* the action in a message, e.g. unlock */
