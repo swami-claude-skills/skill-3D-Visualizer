@@ -1,4 +1,4 @@
-/* ===== VZ 3D Visualizer v1.1.0 — Swami's reusable three.js viewer.
+/* ===== VZ 3D Visualizer v1.1.1 — Swami's reusable three.js viewer.
    Controls and look come from the Image to Relief Generator viewer: View bar (iso/top/front/right, fit, ortho,
    auto-rotate, zoom region, drag orbit/pan, zoom +/−, "? how to move", flashing Maximize), Display bar (shading, flat/smooth, wireframe, solid, grid + axes,
    box, Z exaggeration), view cube, probe readout, Light bar, Section cut bar, side panel (measure, export, 3D health),
@@ -7,7 +7,7 @@
    MIT-licensed three.js is not included here; pass it in or load it first. ===== */
 (function (global) {
   'use strict';
-  const VERSION = '1.1.0';
+  const VERSION = '1.1.1';
   const MODULES = { views: true, ortho: true, autoRotate: true, maximize: true, zoomRegion: true, nav: true, zoomButtons: true, help: true, hint: true, cube: true, probe: true,
     shading: true, wireframe: true, solid: true, grid: true, box: false, exaggerate: false, light: true, section: true,
     measure: true, stats: true, exportStl: false, health: true };
@@ -43,7 +43,7 @@
     probe: ['Probe readout', 'X, Y, Z and slope under the pointer, top-left of the frame.', '', 'Mouse'],
     mouse: ['Orbit / pan / zoom', 'Drag empty space to orbit (or pan, with drag: pan on), right-drag or Shift-drag for the other, scroll or pinch to zoom, double-click to fit. Touch: one finger follows the drag choice, two fingers pinch and slide.', '', 'Mouse'],
     measure: ['Measure', 'Click two points for 3D distance, plan distance and height difference.', 'M', 'Measure'],
-    export: ['Export STL', 'Saves the visible model as a binary STL, Z-up, at true scale.', '', 'Export'],
+    export: ['Export STL', 'Saves the visible model as a binary STL, Z-up, at true scale, inside a .zip (claude.ai only saves allowlisted file types, and .stl is not one).', '', 'Export'],
     health: ['3D health', 'Graphics card, canvas size, mesh memory and a log of graphics resets; the viewer rebuilds itself after a reset.', '', 'Measure'],
   };
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -574,7 +574,9 @@
         '<br>meshes <b>' + meshes().length + '</b> · triangles <b>' + Math.round(tris).toLocaleString() + '</b> · vertices <b>' + verts.toLocaleString() + '</b>';
     }
     if (opt.panel !== false && M.exportStl) { const g = grp('Export model'); const r = row(g); const eb = btn(r, 'export STL', '', () => exportSTL(), 'export'); eb.classList.add('vz-primary');
-      exStat = el('div', 'vz-note', 'Binary STL of the visible model, Z-up, at true scale (' + (UNITS || 'model units') + ').'); g.append(exStat); }
+      exStat = el('div', 'vz-note', 'Binary STL of the visible model, Z-up, at true scale (' + (UNITS || 'model units') + ')' + (opt.zip === false ? '.' : ', saved as a .zip.')); g.append(exStat);
+      // inside a claude.ai Artifact with no save hook: hide the group when the downloads capability is not granted
+      if (!opt.save && global.claude && typeof global.claude.use === 'function') global.claude.use('downloads').then(d => { if (!d) g.parentNode.hidden = true; }).catch(() => {}); }
     if (opt.panel !== false && M.health) { const g = grp('3D health'); hStat = el('div', 'vz-stats'); g.append(hStat);
       g.append(el('div', 'vz-note', 'The browser can take the 3D graphics away at any time (low graphics memory, too many 3D tabs, a graphics switch or driver reset). The viewer then rebuilds itself and logs what happened just before.'));
       setInterval(() => { if (!g.hidden) health(); }, 5000); }
@@ -593,9 +595,20 @@
       for (let t = 0; t < nt; t++) { const p = tris.slice(3 * t, 3 * t + 3), n = V3.norm(V3.cross(V3.sub(p[1], p[0]), V3.sub(p[2], p[0]))), o = 84 + t * 50;
         [n, p[0], p[1], p[2]].forEach((v, j) => v.forEach((x, m) => dv.setFloat32(o + j * 12 + m * 4, x || 0, true))); }
       const blob = new Blob([buf], { type: 'model/stl' }), file = (name || opt.fileName || 'model') + '.stl';
-      if (opt.save) opt.save(blob, file); else { const u = URL.createObjectURL(blob), x = el('a'); x.href = u; x.download = file; document.body.append(x); x.click(); x.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
-      if (exStat) exStat.innerHTML = 'Saved <b>' + esc(file) + '</b>: ' + nt.toLocaleString() + ' triangles, ' + (buf.byteLength / 1e6).toFixed(1) + ' MB.';
+      // v1.1.1: claude.ai downloads accept only allowlisted types (zip yes, stl no), so the STL goes inside <name>.stl.zip
+      const out = opt.zip === false ? blob : zipBlob([{ name: file, data: new Uint8Array(buf) }]), outName = opt.zip === false ? file : file + '.zip';
+      const info = nt.toLocaleString() + ' triangles, ' + (buf.byteLength / 1e6).toFixed(1) + ' MB';
+      if (exStat) exStat.innerHTML = 'Saving <b>' + esc(outName) + '</b>…';
+      saveFile(out, outName).then(r => { if (exStat) exStat.innerHTML = r === false ? '<span class="vz-warn">Saving is not available on this page.</span>' : 'Saved <b>' + esc(outName) + '</b>: ' + info + '.'; },
+        e => { const c = e && e.code; console.warn('VZ export failed', e);
+          if (exStat) exStat.innerHTML = '<span class="vz-warn">' + (c === 'declined' ? 'Save cancelled.' : 'Could not save ' + esc(outName) + (c ? ' (' + esc(c) + ')' : '') + '.') + '</span>'; });
       return blob;
+    }
+    // opt.save first; else the claude.ai downloads capability; else a plain browser download. Resolves false when nothing can save.
+    async function saveFile(blob, filename) {
+      if (opt.save) return opt.save(blob, filename);
+      if (global.claude && typeof global.claude.use === 'function') { const d = await global.claude.use('downloads'); if (!d) return false; return d.save({ filename, data: blob }); }
+      const u = URL.createObjectURL(blob), x = el('a'); x.href = u; x.download = filename; document.body.append(x); x.click(); x.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
     }
 
     /* ---------- shading modes + legend ---------- */
@@ -656,6 +669,24 @@
     return api;
   }
 
+  /* minimal .zip writer (stored, no compression): files = [{ name, data: Uint8Array | string }] -> Blob application/zip */
+  let CRC = null;
+  function crc32(b) { if (!CRC) { CRC = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c >>> 0; } }
+    let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function zipBlob(files) {
+    const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+    const d = new Date(), dt = ((d.getFullYear() - 1980) << 9 | (d.getMonth() + 1) << 5 | d.getDate()) & 0xFFFF, tm = (d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1) & 0xFFFF;
+    files.forEach(f => { const nm = enc.encode(f.name), data = typeof f.data === 'string' ? enc.encode(f.data) : f.data, crc = crc32(data);
+      const lh = new DataView(new ArrayBuffer(30)); [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, tm, 2], [12, dt, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, nm.length, 2], [28, 0, 2]]
+        .forEach(([o, v, n]) => n === 4 ? lh.setUint32(o, v, true) : lh.setUint16(o, v, true));
+      const ch = new DataView(new ArrayBuffer(46)); [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, tm, 2], [14, dt, 2], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, nm.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]]
+        .forEach(([o, v, n]) => n === 4 ? ch.setUint32(o, v, true) : ch.setUint16(o, v, true));
+      parts.push(lh, nm, data); cen.push(ch, nm); off += 30 + nm.length + data.length; });
+    const size = cen.reduce((s, p) => s + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+    [[0, 0x06054b50, 4], [8, files.length, 2], [10, files.length, 2], [12, size, 4], [16, off, 4]].forEach(([o, v, n]) => n === 4 ? end.setUint32(o, v, true) : end.setUint16(o, v, true));
+    return new Blob(parts.concat(cen, [end]), { type: 'application/zip' });
+  }
+
   /* rows for the "Viewer controls and hot keys" table a dashboard puts under the viewer */
   function controlsTable(modules, extraRows) {
     const M = Object.assign({}, MODULES, modules || {}), pick = [['mouse', 1], ['orbit', M.nav], ['pan', M.nav], ['zoom +', M.zoomButtons], ['zoom −', M.zoomButtons], ['how to move', M.help], ['probe', M.probe], ['iso', M.views], ['top', M.views], ['front', M.views], ['right', M.views], ['fit', M.views],
@@ -668,5 +699,5 @@
       rows.map(t => '<tr><td><strong>' + esc(t[0]) + '</strong></td><td><span class="tid" style="--tc:' + (col[t[3]] || '#38dafa') + '">' + esc(t[3] || '') + '</span></td><td>' + esc(t[1]) + '</td><td>' + esc(t[2] || '—') + '</td></tr>').join('') + '</tbody></table>';
   }
 
-  global.VZ = { create, controlsTable, TIPS, MODULES, VERSION };
+  global.VZ = { create, controlsTable, zip: zipBlob, TIPS, MODULES, VERSION };
 })(typeof window !== 'undefined' ? window : this);

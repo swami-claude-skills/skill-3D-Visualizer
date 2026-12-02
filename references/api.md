@@ -22,8 +22,9 @@ The 3D scene starts the first time the frame is visible, so a viewer inside a co
 | `sectionAxes` | `'xyz'` | Which section cut sliders to show, e.g. `'xy'` for a relief. |
 | `gridStep` | automatic | Grid cell size in model units. |
 | `pick(clientX, clientY, v)` | raycast | Replace picking (probe, measure, zoom region) with your own, e.g. the relief's fast heightfield ray-march. Return `{x, y, z, slope, world}` in model frame, true scale, or `null`. |
-| `save(blob, filename)` | browser download | Where exported files go. In an Artifact, route this through the downloads capability. |
-| `fileName` | `'model'` | STL file name. |
+| `save(blob, filename)` | claude.ai downloads capability inside an Artifact, else a browser download | Where exported files go. May return a promise; a rejection shows under the Export button. |
+| `zip` | `true` | Wrap the exported STL in `<name>.stl.zip` (claude.ai only saves allowlisted types, and `.stl` is not one). `false` saves a bare `.stl`; only for pages outside claude.ai. |
+| `fileName` | `'model'` | STL file name, without extension (`relief` saves `relief.stl.zip`). |
 | `onFrame(v, now)`, `onModel(v)` | none | Hooks for animation (toolpath playback) and model changes. |
 | `emptyText`, `label` | | Empty-state text and the stage's aria label. |
 | `nav` | remembered, else `'orbit'` | What a left-drag on empty space does: `'orbit'` or `'pan'`. Shift-drag does the other one; right-drag always pans. The person's choice is remembered per browser under `navKey`. |
@@ -49,7 +50,7 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 | `v.setNav('orbit' \| 'pan')`, `v.nav`, `v.zoomBy(f)` | Drag choice (saved per browser), and zoom toward the orbit centre: `f < 1` zooms in, `f > 1` out (ortho changes `camera.zoom`). |
 | `v.setMode(value)`, `v.setLegend(title, cssGradient, lowLabel, highLabel)` | Shading and the legend in the bottom-right corner (`setLegend()` hides it). |
 | `v.pick(x, y)`, `v.toModel([x,y,z])`, `v.toWorld([x,y,z])` | Picking and model/world frame conversion. |
-| `v.exportSTL(name)` | Binary STL of the visible model, Z-up, true scale; returns the Blob. |
+| `v.exportSTL(name)` | Binary STL of the visible model, Z-up, true scale. Saves it as `<name>.stl.zip` (see `zip`) and returns the bare STL Blob. |
 | `v.addButton(bar, {label, key, tip:[title, body], toggle, onClick(on, v)})` | Adds a button to `'view'`, `'display'`, `'light'` or `'section'`, with house tooltip and hot key. |
 | `v.addKey(key, fn)` | Extra hot key (works only while the viewer has focus). |
 | `v.group(title)` | New collapsible side-panel group; returns its body element. |
@@ -57,6 +58,8 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 | `v.scene`, `v.root`, `v.helpers`, `v.camera`, `v.renderer`, `v.controls`, `v.bounds` | three.js handles. Put your model in `v.root` (via `setObject`/`add`), overlays in `v.helpers` (excluded from bounds, picking and export). |
 | `v.dirty(n)` | Ask for `n` redraws. The viewer only draws when something changed, so call this after you change the scene from outside. |
 | `v.dispose()` | Remove the viewer. |
+
+`VZ.zip([{ name, data }])` returns a stored (uncompressed) `.zip` Blob; `data` is a `Uint8Array` or string. Use it for any other 3D export, since claude.ai will not save `.stl`, `.step`, `.glb`, `.obj` or `.3mf` directly.
 
 `VZ.controlsTable(modules, extraRows)` returns the HTML of the "Viewer controls and hot keys" table for the modules in use. Extra rows are `[control, what it does, hot key, group]`.
 

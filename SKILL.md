@@ -21,6 +21,7 @@ The viewer code lives beside this skill's live demo page, **3D Visualizer** (htt
 | `assets/vendor/STLLoader-r128.js`, `OBJLoader-r128.js`, `GLTFLoader-r128.js` | three r128 loaders, for pages where people open their own model files. |
 | `assets/demo.html` | Two working viewers: a Z-up relief in mm and a Y-up room with no side panel. Start from it. |
 | `scripts/inline.py` | Inlines CSS + three + the viewer into a page at a `<!-- VZ:INLINE -->` marker, so the page stays one self-contained file. |
+| `CHANGELOG.md` | What changed in each viewer VERSION, newest first. Read it when a page needs re-inlining. |
 | `references/api.md` | Every option, module, method and hot key. Read it before writing code. |
 | `references/relief-modules.md` | Relief-only extras (contours, shading presets, toolpath, height-grid exports) and how to add them. |
 | `references/room-editor-notes.md` | How the room editor differs (Y-up, inches, ES modules, own panel) and two ways it can adopt the module. |
@@ -52,9 +53,7 @@ The viewer code lives beside this skill's live demo page, **3D Visualizer** (htt
    Use `up: 'z'` for CAD, CNC, relief and STL models and `up: 'y'` for three.js or glTF scenes. For files the person drops in, parse them with the inlined loaders and pass the result to `setObject`, e.g. `new THREE.Mesh(new THREE.STLLoader().parse(arrayBuffer), new THREE.MeshStandardMaterial({ color: 0xd9b98a, roughness: .7 }))`. STL files are Z-up; glTF files are Y-up.
 5. **Add page-specific controls with the hooks**, not by editing `vz-viewer.js`: `v.addButton`, `v.group`, `v.ui.*`, `shadingModes` + `onShading` + `v.setLegend`, `pick`, `formatLength`, `onFrame`. The hooks keep the look and tooltips identical. If a page needs something every viewer should have, change the module in this skill, bump `VERSION`, and say which pages need re-inlining.
 6. **Test it in a real browser** before publishing (step below).
-7. **Publish** following the artifact skills. Artifacts block plain download links, so with `exportStl` on, declare `capabilities: { downloads: true }` and pass
-   `save: async (blob, filename) => { const d = await claude.use('downloads'); if (d) await d.save({ filename, data: blob }); }`
-   (hide the export group when `d` is `null`). Load the artifact-capabilities skill for the details.
+7. **Publish** following the artifact skills. Artifacts block plain download links, so with `exportStl` on, declare `capabilities: { downloads: true }`. claude.ai downloads accept only allowlisted file types (pdf, png, csv, json, zip and a few others), never `.stl`, `.step`, `.glb`, `.gltf`, `.obj` or `.3mf`, so since v1.1.1 the viewer saves every model inside `<name>.<ext>.zip` (for example `relief.stl.zip`). With no `save` option it already uses `claude.use('downloads')` inside an Artifact, hides the Export group when that is `null`, and shows "Saved", "Save cancelled" or the error code under the button. Only pass your own `save(blob, filename)` when the page needs to route files elsewhere; keep the `.zip` name it is given, and return the promise so failures show. Use `VZ.zip([{ name, data }])` for any other 3D file a page exports (3MF, STEP, GLB, OBJ). Never set `zip: false` in an Artifact. Load the artifact-capabilities skill for the details.
 
 ## The look and behaviour to keep
 
@@ -78,11 +77,12 @@ Swami checks 3D pages in **Safari** (Comet crashes WebGL on his Mac), so say wha
 - the pan button sets `v.controls.mouseButtons.LEFT` to pan and survives a reload; zoom + / − and the + / − keys change the camera distance (or `camera.zoom` in ortho); `?` opens the list and Esc closes it;
 - the probe shows numbers when the pointer is over the model;
 - a section cut slider hides part of the model and draws the pink outline;
-- for exports, `v.exportSTL()` returns a non-empty Blob;
+- for exports, `v.exportSTL()` returns a non-empty Blob, and the saved file is `<name>.stl.zip` (stub `window.claude.use` in the test to check the downloads path: saved, declined and `null`);
 - look at one screenshot yourself: model framed, nothing washed out, bars not wrapping badly at the page's width.
 
 ## When something looks wrong
 
 - **Colours washed out on r128**: don't set `renderer.outputEncoding = sRGBEncoding` for ordinary materials; the module leaves r128 linear and lets r152+ manage colour itself.
 - **Model tiny, huge or clipped**: call `v.refresh({ refit: true })` after changing geometry; the near/far planes, grid and slider ranges follow the model's size.
+- **Export does nothing on claude.ai**: the file type isn't on the downloads allowlist, or the page didn't declare `capabilities: { downloads: true }`. Save 3D files as `.zip` (the viewer does this for STL since v1.1.1; use `VZ.zip` for other formats) and re-inline pages built on v1.1.0 or older.
 - **Section cut ignored on a custom ShaderMaterial**: the material must include three's clipping chunks (`#include <clipping_planes_pars_fragment>` etc.) or handle the planes itself, as the relief shader does with its own `uClip` uniform.

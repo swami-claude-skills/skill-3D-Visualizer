@@ -1,4 +1,4 @@
-/* ===== VZ 3D Visualizer v1.1.0 — Swami's reusable three.js viewer (look taken from the Image to Relief viewer).
+/* ===== VZ 3D Visualizer v1.1.1 — Swami's reusable three.js viewer (look taken from the Image to Relief viewer).
    Uses the vibe-dashboard tokens (--bg, --panel, --panel-2, --cyan, --border, --text*, --mono, --sans);
    the fallbacks below keep it right on a page that does not define them. ===== */
 .vz{--vz-bg:var(--bg,#0d0d0f);--vz-panel:var(--panel,#141418);--vz-panel-2:var(--panel-2,#1a1a20);--vz-cyan:var(--cyan,#00e5ff);
