@@ -239,3 +239,7 @@ body.vz-maxed{overflow:hidden}
 .vz-mx:hover{color:#fa3899;background:rgba(250,56,153,.1)}
 .vz-mtot{font-family:var(--vz-mono);font-size:11px;color:var(--vz-dim);padding:2px 6px}.vz-mtot b{color:#fff}
 .vz-toolchip .vz-btn[hidden]{display:none}
+.vz-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;margin:6px 0;border:1.5px dashed rgba(74,222,128,.45);border-radius:8px;background:rgba(74,222,128,.05);color:#4ade80;font-family:var(--vz-mono);font-size:12px;text-align:center;padding:10px;cursor:pointer}
+.vz-drop:hover,.vz-drop.over{background:rgba(74,222,128,.12);border-color:#4ade80}
+.vz-drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.vz-stage.vz-dropover{outline:2px dashed #4ade80;outline-offset:-6px}

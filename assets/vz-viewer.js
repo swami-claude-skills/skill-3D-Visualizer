@@ -11,7 +11,7 @@
   const VERSION = '1.2.0';
   const MODULES = { views: true, ortho: true, autoRotate: true, maximize: true, zoomRegion: true, nav: true, zoomButtons: true, help: true, hint: true, cube: true, probe: true,
     shading: true, wireframe: true, solid: true, grid: true, box: false, exaggerate: false, light: true, section: true,
-    measure: true, stats: true, exportStl: false, snapshot: true, health: true, panelToggle: true, hoverName: true };
+    measure: true, stats: true, importFiles: true, exportStl: false, snapshot: true, health: true, panelToggle: true, hoverName: true };
   // title, what it does, hot key — used for the tooltips and for VZ.controlsTable()
   const TIPS = {
     iso: ['Isometric view', 'Looks at the model from the front-right, above.', '1', 'View'],
@@ -57,6 +57,10 @@
     panel: ['Hide panel', 'Hides the side panel so the 3D view fills the width; the button then reads show panel. Remembered in this browser.', 'P', 'View'],
     'see-through': ['See-through', 'While measuring, the model turns see-through and the pointer also snaps to vertices, edges and faces behind the front surface. Remembered in this browser.', 'V', 'Measure'],
     measurements: ['Measurements', 'Every distance you have measured: the total, then the X, Y and Z parts. ✕ removes one; clear all removes them all.', '', 'Measure'],
+    'open a model': ['Open a model', 'Opens a 3D model file from your computer: click to choose one, or drop it on this box or on the 3D view. The file stays on your computer; nothing is uploaded.', '', 'Import'],
+    'file units': ['File units', 'The units the file was drawn in. glTF files are in metres; for STL and OBJ the size decides unless you pick.', '', 'Import'],
+    'up axis': ['Up axis', 'Which axis points up in the file. CAD and 3D-printing files (STL) are usually Z up; glTF and OBJ are Y up.', '', 'Import'],
+    'open as': ['Open as', 'Replace the model in the view, or add the file beside what is already there.', '', 'Import'],
     snapshot: ['Save PNG', 'Saves the 3D view as it looks now (without the view cube and labels) as a PNG picture.', '', 'Export'],
     'cap view': ['', 'View: camera views and controls for the 3D view.', '', 'View'],
     'cap display': ['', 'Display: what the 3D view shows and how the surface is drawn.', '', 'Display'],
@@ -68,7 +72,7 @@
     'close all': ['Close all', 'Closes every sub-section in this tab.', '', 'View'],
   };
   // colours of the control groups: bar labels, panel group titles and the controls table
-  const GCOL = { Mouse: '#38dafa', View: '#38fa79', Display: '#dafa38', Light: '#fa9938', 'Section cut': '#fa3899', Measure: '#ea38fa', Export: '#3879fa', Health: '#38dafa' };
+  const GCOL = { Mouse: '#38dafa', View: '#38fa79', Display: '#dafa38', Light: '#fa9938', 'Section cut': '#fa3899', Measure: '#ea38fa', Import: '#38fa79', Export: '#3879fa', Health: '#38dafa' };
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -264,7 +268,7 @@
     };
     const select = (g, label, opts, val, fn, tipKey) => { const r = label ? row(g, label) : g, s = el('select');
       opts.forEach(([v, t]) => { const o = el('option', '', esc(t)); o.value = v; s.append(o); }); s.value = val; s.addEventListener('change', () => fn(s.value)); r.append(s); attachTip(label ? r : s, tipKey || label); return s; };
-    if (opt.panel === false || !M.measure && !M.stats && !M.exportStl && !M.snapshot && !M.health) host.classList.add('vz-nopanel');
+    if (opt.panel === false || !M.measure && !M.stats && !M.exportStl && !M.snapshot && !M.health && !M.importFiles) host.classList.add('vz-nopanel');
     /* ---------- side panel width (drag, arrow keys, double-click resets) and hide, remembered per browser ---------- */
     const PKEY = opt.panelKey || 'vz.panel', PW0 = 300;
     let PS = (() => { try { return JSON.parse(localStorage.getItem(PKEY)) || {}; } catch (e) { return {}; } })();
@@ -889,6 +893,61 @@
         '<br>from <b>' + B.min.map(v => fmt(v, 1)).join(', ') + '</b> to <b>' + B.max.map(v => fmt(v, 1)).join(', ') + '</b>' +
         '<br>meshes <b>' + meshes().length + '</b> · triangles <b>' + Math.round(tris).toLocaleString() + '</b> · vertices <b>' + verts.toLocaleString() + '</b>';
     }
+    /* ---------- import (from the room editor's Import / Export tab): STL, OBJ, glTF/GLB with the inlined three loaders ---------- */
+    const LD = Object.assign({ STLLoader: THREE.STLLoader, OBJLoader: THREE.OBJLoader, GLTFLoader: THREE.GLTFLoader }, opt.loaders || {});
+    const IMP = [['stl', 'STLLoader'], ['obj', 'OBJLoader'], ['glb', 'GLTFLoader'], ['gltf', 'GLTFLoader']].filter(x => LD[x[1]]).map(x => x[0]);
+    const UF = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 }, Z_UP = new Set(['stl']);
+    const IKEY = opt.importKey || 'vz.import';
+    const impO = Object.assign({ units: 'auto', up: 'auto', as: 'replace' }, (() => { try { return JSON.parse(localStorage.getItem(IKEY)) || {}; } catch (e) { return {}; } })());
+    let impStat = null, importing = false;
+    function guessUnits(obj) {   // the units that make the model a plausible size, 3 in to 50 ft
+      const s = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3()), D = Math.max(s.x, s.y, s.z) || 1;
+      for (const u of ['mm', 'cm', 'in', 'm', 'ft']) { const v = D * UF[u] / 25.4; if (v >= 3 && v <= 600) return u; } return 'mm'; }
+    async function parseFile(file) {
+      const ext = file.name.split('.').pop().toLowerCase();
+      if (!IMP.includes(ext)) throw new Error('.' + ext + ' files can\'t be opened here (this page opens ' + IMP.map(e => '.' + e).join(', ') + ')');
+      const buf = await file.arrayBuffer(), text = () => new TextDecoder().decode(buf), grey = () => new THREE.MeshStandardMaterial({ color: 0x9aa0aa, roughness: .8 });
+      if (ext === 'stl') { const g = new LD.STLLoader().parse(buf); g.computeVertexNormals(); return { obj: new THREE.Mesh(g, grey()), ext }; }
+      if (ext === 'obj') { const o = new LD.OBJLoader().parse(text()); o.traverse(n => { if (n.isMesh) n.material = grey(); }); return { obj: o, ext }; }
+      const src = ext === 'glb' ? buf : (gltfToGLB(text()) || text());
+      const obj = await new Promise((res, rej) => new LD.GLTFLoader().parse(src, '', g => res(g.scene), e => rej(new Error('the glTF file could not be read' + (ext === 'gltf' ? '; a .gltf that points to separate .bin or image files needs to be saved as one .glb' : '')))));
+      return { obj, ext, units: 'm' };
+    }
+    async function importFile(file, o2) {
+      o2 = Object.assign({}, impO, o2 || {}); if (importing) { toast('Still reading the last file…'); return null; } importing = true;
+      if (impStat) impStat.textContent = 'Reading ' + file.name + '…';
+      try {
+        const res = await parseFile(file), upZ = o2.up === 'auto' ? Z_UP.has(res.ext) : o2.up === 'z';
+        const u = res.units && o2.units === 'auto' ? res.units : o2.units === 'auto' ? guessUnits(res.obj) : o2.units;
+        const wrap = new THREE.Group(), inner = new THREE.Group(); inner.add(res.obj); wrap.add(inner); wrap.name = file.name.replace(/\.[^.]+$/, '');
+        inner.scale.setScalar(UF[UNITS] ? UF[u] / UF[UNITS] : 1);   // file units -> this viewer's units
+        if (upZ !== (UP === 'z')) inner.rotation.x = upZ ? -Math.PI / 2 : Math.PI / 2;   // file up axis -> this viewer's up axis
+        if (o2.as === 'add' && hasModel) api.add(wrap); else setObject(wrap);
+        const msg = 'Opened ' + file.name + ' (' + u + ', ' + (upZ ? 'Z' : 'Y') + ' up): ' + fmt(B.s[0], 1) + ' × ' + fmt(B.s[1], 1) + ' × ' + fmt(B.s[2], 1) + U + '.';
+        if (impStat) impStat.textContent = msg; toast(msg); act('opened ' + file.name); if (opt.onImport) opt.onImport(wrap, { file, units: u, upZ }, api); return wrap;
+      } catch (e) { console.warn('VZ import failed', e); const m = 'Could not open ' + file.name + ': ' + (e && e.message || e) + '.'; if (impStat) impStat.innerHTML = '<span class="vz-warn">' + esc(m) + '</span>'; toast(m); return null; }
+      finally { importing = false; }
+    }
+    if (M.importFiles && IMP.length) {
+      const acc = IMP.map(e => '.' + e).join(',');
+      // files dropped on the 3D view open too
+      stage.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); stage.classList.add('vz-dropover'); } });
+      stage.addEventListener('dragleave', e => { if (!stage.contains(e.relatedTarget)) stage.classList.remove('vz-dropover'); });
+      stage.addEventListener('drop', e => { stage.classList.remove('vz-dropover'); const f = e.dataTransfer && e.dataTransfer.files[0]; if (!f) return; e.preventDefault(); importFile(f); });
+      if (opt.panel !== false) { const g = grp('Import', '#4ade80', null, 'open a 3D model file from your computer (' + IMP.map(e => e.toUpperCase()).join(', ') + ') by choosing it or dropping it on the 3D view. Nothing is uploaded.');
+        const drop = el('label', 'vz-drop'), inp = el('input'); inp.type = 'file'; inp.accept = acc; drop.append(inp, el('span', '', 'Choose a file or drop it here')); attachTip(drop, 'open a model'); g.append(drop);
+        inp.addEventListener('change', () => { if (inp.files[0]) importFile(inp.files[0]); inp.value = ''; });
+        ['dragover', 'dragenter'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+        drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+        drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) importFile(f); });
+        impStat = el('div', 'vz-note', 'Opens ' + IMP.map(e => e.toUpperCase()).join(', ') + ' files. glTF files carry their units; for STL and OBJ the units are guessed from the size unless you pick them below.'); g.append(impStat);
+        const so = grp('Units, up axis and open as', null, g, 'how the next file is read: its units, which axis is up, and whether it replaces the model. The defaults suit most files. Saved in this browser.');
+        const save = () => { try { localStorage.setItem(IKEY, JSON.stringify(impO)); } catch (e) {} };
+        select(so, 'file units', [['auto', 'from the file, else guess'], ['mm', 'mm'], ['cm', 'cm'], ['m', 'm'], ['in', 'inches'], ['ft', 'feet']], impO.units, v => { impO.units = v; save(); });
+        select(so, 'up axis', [['auto', 'by format (Z for STL)'], ['y', 'Y up (glTF, OBJ)'], ['z', 'Z up (CAD, 3D printing)']], impO.up, v => { impO.up = v; save(); });
+        select(so, 'open as', [['replace', 'replace the model'], ['add', 'add to the view']], impO.as, v => { impO.as = v; save(); }); }
+    }
+
     if (opt.panel !== false && (M.exportStl || M.snapshot)) { const g = grp('Export', '#f472b6', null, M.exportStl ? 'save the visible model as an STL file at true scale' + (M.snapshot ? ', or the 3D view as a PNG picture.' : '.') : 'save the 3D view as a PNG picture.'); const r = row(g);
       if (M.exportStl) btn(r, 'export STL', '', () => exportSTL(), 'export').classList.add('vz-primary');
       if (M.snapshot) btn(r, 'save PNG', '', () => snapshot(), 'snapshot');
@@ -992,7 +1051,7 @@
       group: (title, color, parent, tip) => grp(title, color, parent, tip), ui: { row, button: btn, range, select, tip: attachTip },
       setMeasure: setMeas, get snap() { return Object.assign({}, snapOn); }, setSnap(k, on) { if (k in snapOn) { snapOn[k] = !!on; try { localStorage.setItem(SKEY, JSON.stringify(snapOn)); } catch (e) {} } },
       setSafeGraphics(on) { setSafe(on, 'by the page'); if (started) restart(); health(); }, get safeGraphics() { return safeGfx; },
-      setPanelWidth: w => setPW(w, true), log: act, toast, snapshot, focus: w => focusAt(w),
+      setPanelWidth: w => setPW(w, true), log: act, toast, snapshot, importFile, focus: w => focusAt(w),
       get measurements() { const P = p => ({ x: p.x, y: p.y, z: p.z, snap: p.snap }); return MS.map(m => ({ a: P(m.a), b: P(m.b), dist: dist3(m.a, m.b) })); },
       clearMeasurements: clearMeasures, setSeeThrough(on) { if (xrB && !!on !== seeThru) xrB.click(); },
       addButton(barName, s) { const b = btn(row(bars[barName] || bars.display), s.label, s.key || '', () => { if (s.toggle) b.classList.toggle('on'); s.onClick && s.onClick(b.classList.contains('on'), api); dirty(3); });
@@ -1002,6 +1061,33 @@
     };
     if (opt.object) setObject(opt.object); else stats();
     return api;
+  }
+
+  /* a .gltf whose buffers and images are embedded is repacked as GLB in memory, so GLTFLoader never fetches data: URLs
+     (an Artifact page may not). Returns null when it points to outside files. From the room editor's models.js */
+  function dataBytes(uri) {
+    const m = /^data:([^;,]*)((?:;[^;,]*)*?)(;base64)?,(.*)$/s.exec(uri || ''); if (!m) return null;
+    if (m[3]) { const s = atob(m[4]), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return { mime: m[1], bytes: u }; }
+    return { mime: m[1], bytes: new TextEncoder().encode(decodeURIComponent(m[4])) };
+  }
+  function gltfToGLB(src) {
+    let j; try { j = JSON.parse(src); } catch (e) { return null; }
+    const chunks = []; let len = 0, ok = true;
+    const add = bytes => { const pad = (4 - len % 4) % 4; if (pad) { chunks.push(new Uint8Array(pad)); len += pad; } const at = len; chunks.push(bytes); len += bytes.length; return at; };
+    const offs = (j.buffers || []).map(b => { const d = b.uri == null ? null : dataBytes(b.uri); if (!d) { ok = false; return 0; } return add(d.bytes); });
+    if (!ok) return null;
+    j.bufferViews = (j.bufferViews || []).map(v => Object.assign(v, { buffer: 0, byteOffset: (v.byteOffset || 0) + offs[v.buffer] }));
+    (j.images || []).forEach(im => { if (im.uri == null) return; const d = dataBytes(im.uri); if (!d) { ok = false; return; }
+      j.bufferViews.push({ buffer: 0, byteOffset: add(d.bytes), byteLength: d.bytes.length }); im.bufferView = j.bufferViews.length - 1; im.mimeType = im.mimeType || d.mime || 'image/png'; delete im.uri; });
+    if (!ok) return null;
+    { const pad = (4 - len % 4) % 4; if (pad) { chunks.push(new Uint8Array(pad)); len += pad; } }
+    if (len) j.buffers = [{ byteLength: len }]; else { delete j.buffers; if (!j.bufferViews.length) delete j.bufferViews; }
+    let js = new TextEncoder().encode(JSON.stringify(j)); const jp = (4 - js.length % 4) % 4;
+    if (jp) { const t = new Uint8Array(js.length + jp).fill(0x20); t.set(js); js = t; }
+    const total = 12 + 8 + js.length + (len ? 8 + len : 0), out = new Uint8Array(total), dv = new DataView(out.buffer);
+    dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true); dv.setUint32(12, js.length, true); dv.setUint32(16, 0x4E4F534A, true); out.set(js, 20);
+    if (len) { let o = 20 + js.length; dv.setUint32(o, len, true); dv.setUint32(o + 4, 0x004E4942, true); o += 8; for (const c of chunks) { out.set(c, o); o += c.length; } }
+    return out.buffer;
   }
 
   /* minimal .zip writer (stored, no compression): files = [{ name, data: Uint8Array | string }] -> Blob application/zip */
@@ -1027,7 +1113,7 @@
     const M = Object.assign({}, MODULES, modules || {}), pick = [['mouse', 1], ['orbit', M.nav], ['pan', M.nav], ['zoom +', M.zoomButtons], ['zoom −', M.zoomButtons], ['how to move', M.help], ['probe', M.probe], ['iso', M.views], ['top', M.views], ['front', M.views], ['right', M.views], ['back', M.views], ['left', M.views], ['fit', M.views],
       ['view cube', M.cube], ['ortho', M.ortho], ['auto-rotate', M.autoRotate], ['zoom region', M.zoomRegion], ['maximize', M.maximize], ['shading', M.shading], ['surface', M.solid],
       ['wireframe', M.wireframe], ['solid', M.solid], ['box', M.box], ['grid + axes', M.grid], ['Z exaggerate', M.exaggerate], ['azimuth', M.light], ['elevation', M.light], ['intensity', M.light],
-      ['section cut', M.section], ['measure', M.measure], ['measurements', M.measure], ['see-through', M.measure], ['export', M.exportStl], ['snapshot', M.snapshot], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
+      ['section cut', M.section], ['measure', M.measure], ['measurements', M.measure], ['see-through', M.measure], ['open a model', M.importFiles], ['export', M.exportStl], ['snapshot', M.snapshot], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
     const rows = pick.filter(p => p[1]).map(p => TIPS[p[0]]).concat(extraRows || []);
     const col = GCOL;
     return '<table><thead><tr><th>Control</th><th>Group</th><th>What it does</th><th>Hot key</th></tr></thead><tbody>' +

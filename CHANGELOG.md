@@ -24,6 +24,7 @@ Core port of the room editor's newer work (decided 2026-12-01: core first, then 
   - **Toast** messages over the view, with ×.
   - **Hover name**: the name of the part under the pointer, beside it (module `hoverName`, option `hoverText`).
   - **Graphics paused** cover from the room editor, with a restart 3D view button, and a toast when the view is back.
+  - **Import tab** (module `importFiles`, on when the three loaders are present): choose or drop an STL, OBJ, GLB or glTF file (on the box or on the 3D view). File units (from the file, else guessed from the size, or picked), up axis (by format, or Y / Z) and replace or add are remembered under `importKey` (`vz.import`). A .gltf with embedded data is repacked as GLB in memory so it opens inside an Artifact. ES-module pages pass `loaders: { STLLoader, OBJLoader, GLTFLoader }`. Nothing is uploaded.
   - The **Export tab always shows**. When the page can't save files (downloads not granted in that view), it says so under the buttons instead of hiding the tab.
   - The panel button reads **hide panel** / **show panel** (key P; the room editor uses S, which is box here).
   - Left out as room-only: items, Dolby, speaker cones, dimensions, snap step, undo/history (planned edit kit), layouts and versions, cutaway, ceiling, seat view.
