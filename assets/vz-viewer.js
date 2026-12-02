@@ -1,16 +1,17 @@
-/* ===== VZ 3D Visualizer v1.1.1 — Swami's reusable three.js viewer.
+/* ===== VZ 3D Visualizer v1.2.0 — Swami's reusable three.js viewer.
    Controls and look come from the Image to Relief Generator viewer: View bar (iso/top/front/right, fit, ortho,
    auto-rotate, zoom region, drag orbit/pan, zoom +/−, "? how to move", flashing Maximize), Display bar (shading, flat/smooth, wireframe, solid, grid + axes,
    box, Z exaggeration), view cube, probe readout, Light bar, Section cut bar, side panel (measure, export, 3D health),
-   house tooltips and focus-only hot keys. Works with any THREE.Object3D, three.js r128 (global THREE) or newer (ES modules).
+   house tooltips with keycaps and light formatting, focus-only hot keys, a resizable and hideable side panel,
+   measure snapping, and safe graphics after a crash. Works with any THREE.Object3D, three.js r128 (global THREE) or newer (ES modules).
    Usage:  const v = VZ.create(hostEl, { THREE, OrbitControls, up: 'z', units: 'mm' });  v.setObject(mesh);
    MIT-licensed three.js is not included here; pass it in or load it first. ===== */
 (function (global) {
   'use strict';
-  const VERSION = '1.1.1';
+  const VERSION = '1.2.0';
   const MODULES = { views: true, ortho: true, autoRotate: true, maximize: true, zoomRegion: true, nav: true, zoomButtons: true, help: true, hint: true, cube: true, probe: true,
     shading: true, wireframe: true, solid: true, grid: true, box: false, exaggerate: false, light: true, section: true,
-    measure: true, stats: true, exportStl: false, health: true };
+    measure: true, stats: true, exportStl: false, health: true, panelToggle: true };
   // title, what it does, hot key — used for the tooltips and for VZ.controlsTable()
   const TIPS = {
     iso: ['Isometric view', 'Looks at the model from the front-right, above.', '1', 'View'],
@@ -45,9 +46,62 @@
     measure: ['Measure', 'Click two points for 3D distance, plan distance and height difference.', 'M', 'Measure'],
     export: ['Export STL', 'Saves the visible model as a binary STL, Z-up, at true scale, inside a .zip (claude.ai only saves allowlisted file types, and .stl is not one).', '', 'Export'],
     health: ['3D health', 'Graphics card, canvas size, mesh memory and a log of graphics resets; the viewer rebuilds itself after a reset.', '', 'Measure'],
+    'safe graphics': ['Safe graphics', 'Draws with less graphics memory: no edge smoothing, 1× pixels and the low-power graphics chip. It turns on by itself after the browser resets the 3D graphics, and stays on in this browser until you turn it off.', '', 'Measure'],
+    snap: ['Snap', 'Where a measure point lands on the triangle under the pointer: a vertex, an edge midpoint, anywhere along an edge, or anywhere on the face. The nearest allowed kind wins. Remembered in this browser.', '', 'Measure'],
+    stop: ['Stop measuring', 'Turns measure off and clears the points.', 'M · or Esc', 'Measure'],
+    panel: ['Side panel', 'Shows or hides the side panel, giving the 3D view the full width. Remembered in this browser.', 'P', 'View'],
+    split: ['Panel width', 'Drag to make the side panel wider or narrower. Arrow keys move it too (Shift: bigger steps); double-click resets it. Remembered in this browser.', '← → · Shift + ← →', 'View'],
+    'open all': ['Open all', 'Opens every group in the side panel.', '', 'View'],
+    'close all': ['Close all', 'Closes every group in the side panel.', '', 'View'],
   };
+  // colours of the control groups: bar labels, panel group titles and the controls table
+  const GCOL = { Mouse: '#38dafa', View: '#38fa79', Display: '#dafa38', Light: '#fa9938', 'Section cut': '#fa3899', Measure: '#ea38fa', Export: '#3879fa', Health: '#38dafa' };
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+  /* ---------- keycaps: hot keys drawn as small key boxes (Mac symbols on a Mac, words elsewhere) ---------- */
+  const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+  const KMAC = { shift: '⇧', alt: '⌥', option: '⌥', 'alt/option': '⌥', 'option (alt)': '⌥', cmd: '⌘', 'ctrl/cmd': '⌘', ctrl: '⌃', esc: 'esc', enter: '↩', delete: '⌫' };
+  const KWIN = { shift: 'Shift', alt: 'Alt', option: 'Alt', 'alt/option': 'Alt', 'option (alt)': 'Alt', cmd: 'Ctrl', 'ctrl/cmd': 'Ctrl', ctrl: 'Ctrl', esc: 'Esc', enter: 'Enter', delete: 'Delete' };
+  function keyLabel(w) { const m = (IS_MAC ? KMAC : KWIN)[w.toLowerCase()]; if (m) return m;
+    return /^[A-Z0-9?]$/.test(w) || /^[0-9]–[0-9]$/.test(w) || /^[←→↑↓−]$/.test(w) ? w : null; }
+  const kcap = l => '<kbd class="vz-kc">' + esc(l) + '</kbd>';
+  // "Shift + drag", "Z · or Alt/Option + drag", "+ / −" -> HTML with keycaps; a "+" between two words joins them
+  function capsHTML(str) {
+    const toks = String(str).replace(/Option \(Alt\)/g, 'Option').split(/(\s+|\+|\/(?=\s)|\s\/|,|·|\(|\)|\.)/).filter(t => t);
+    const words = toks.map((t, i) => ({ t, i })).filter(o => o.t.trim()), out = toks.map(t => esc(t));
+    const sep = x => !x || ['/', '·', ',', '(', ')', '.'].includes(x.t.trim());
+    words.forEach((o, wi) => { if (o.t === '+') { out[o.i] = sep(words[wi - 1]) || sep(words[wi + 1]) ? kcap('+') : '<span class="vz-kj">+</span>'; return; }
+      const l = keyLabel(o.t); if (l) out[o.i] = kcap(l); });
+    return out.join('');
+  }
+  /* ---------- rich text for tooltips: lead-in bold, long tips one sentence per line, button names as chips,
+     pointer and key actions, numbers and colour words coloured ---------- */
+  const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let RT = null;
+  function rtRules() {
+    if (RT) return RT;
+    const names = [...new Set(Object.keys(TIPS).concat(['orbit', 'pan', 'reset', 'clear', 'export STL', '? how to move']))].filter(n => n.length >= 5 && /[ +-]/.test(n)).sort((a, b) => b.length - a.length);
+    RT = [['vz-rt-chip', new RegExp('(?:^|(?<=[^\\w-]))(' + names.map(reEsc).join('|') + ')(?![\\w-])', 'gi')],
+      ['vz-rt-red', /\bred\b/gi], ['vz-rt-green', /\bgreen\b/gi], ['vz-rt-blue', /\bblue\b/gi], ['vz-rt-pink', /\bpink\b/gi], ['vz-rt-orange', /\borange\b/gi],
+      ['vz-rt-act', /\b((?:double-|right-|Shift-|Option-|Alt-)?(?:click|drag|scroll|pinch|hover)(?:s|ed|ing)?|Esc|Shift|Option|Alt|Cmd|Ctrl)\b/gi],
+      ['vz-rt-num', /(?<![\w.#-])[−-]?\d+(?:[.,]\d+)*(?:\s?(?:–|to)\s?[−-]?\d+(?:\.\d+)?)?(?:\s?(?:°|%|px\b|mm\b|MB\b|MP\b|×))?/g]];
+    return RT;
+  }
+  function rtInline(str) {
+    const marks = [];
+    rtRules().forEach(([cls, re]) => { re.lastIndex = 0; let m; while ((m = re.exec(str))) { if (!m[0].trim()) { re.lastIndex++; continue; }
+      const a = m.index, b = a + m[0].length; if (!marks.some(k => a < k[1] && b > k[0])) marks.push([a, b, cls]); } });
+    marks.sort((x, y) => x[0] - y[0]); let o = '', i = 0;
+    marks.forEach(([a, b, cls]) => { o += esc(str.slice(i, a)) + '<span class="' + cls + '">' + esc(str.slice(a, b)) + '</span>'; i = b; });
+    return o + esc(str.slice(i));
+  }
+  function richHTML(text) {
+    const s = String(text || '').trim(); if (!s) return '';
+    const ps = s.length > 100 ? s.split(/(?<=[.!?])\s+(?=[A-Z0-9“"(])/) : [s];
+    if (ps.length < 2) return rtInline(s);
+    return '<span class="vz-rt-lead">' + rtInline(ps[0]) + '</span>' + ps.slice(1).map(t => '<br><span class="vz-rt-bul">›</span>' + rtInline(t)).join('');
+  }
   const V3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
     cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], norm: a => { const m = Math.hypot(...a) || 1; return a.map(v => v / m); } };
   const nice = x => { const p = Math.pow(10, Math.floor(Math.log10(Math.max(x, 1e-9)))), f = x / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; };
@@ -59,7 +113,7 @@
     addEventListener('scroll', hideTip, { passive: true });
   }
   function showTip(n) {
-    tipFor = n; tipEl.innerHTML = '<div class="t">' + esc(n.dataset.tip) + '</div><div>' + esc(n.dataset.tipBody || '') + '</div>' + (n.dataset.tipKeys ? '<div class="k">' + esc(n.dataset.tipKeys) + '</div>' : '');
+    tipFor = n; tipEl.innerHTML = '<div class="t">' + esc(n.dataset.tip) + '</div><div>' + richHTML(n.dataset.tipBody || '') + '</div>' + (n.dataset.tipKeys ? '<div class="k"><span>Hot key</span> ' + capsHTML(n.dataset.tipKeys) + '</div>' : '');
     tipEl.classList.add('show'); const r = n.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
     let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8), y = r.bottom + 8; if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 8);
     tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
@@ -67,7 +121,7 @@
   function hideTip() { clearTimeout(tipT); tipFor = null; if (tipEl) tipEl.classList.remove('show'); }
   function attachTip(node, key, over) {
     const t = over || TIPS[key]; if (!t) return; node.dataset.tip = t[0]; node.dataset.tipBody = t[1];
-    if (t[2]) node.dataset.tipKeys = 'Hot key: ' + t[2]; node.removeAttribute('title');
+    if (t[2]) node.dataset.tipKeys = t[2]; else delete node.dataset.tipKeys; node.removeAttribute('title');
   }
 
   function create(host, opt) {
@@ -94,20 +148,28 @@
     const bars = { view: el('div', 'vz-bar vz-bar-top'), display: el('div', 'vz-bar vz-bar-top'), light: el('div', 'vz-bar vz-bar-bot'), section: el('div', 'vz-bar vz-bar-bot') };
     Object.entries(bars).forEach(([k, b]) => { b.setAttribute('role', 'toolbar'); b.setAttribute('aria-label', k); });
     const stage = el('div', 'vz-stage'); stage.tabIndex = 0; stage.setAttribute('aria-label', (opt.label || '3D viewer') + ' — drag to orbit or pan, right-drag to pan, scroll to zoom, ? lists every control');
-    frame.append(bars.view, bars.display, stage, bars.light, bars.section); host.append(frame, panel);
+    const split = el('div', 'vz-split'); split.setAttribute('role', 'separator'); split.setAttribute('aria-orientation', 'vertical'); split.setAttribute('aria-label', 'Side panel width'); split.tabIndex = 0; attachTip(split, 'split');
+    frame.append(bars.view, bars.display, stage, bars.light, bars.section); host.append(frame, split, panel);
     const hud = el('div', 'vz-hud', '<div>X <b data-p="x">—</b> · Y <b data-p="y">—</b></div><div>Z <b data-p="z">—</b> · slope <b data-p="s">—</b></div><div class="vz-meas"></div>');
     const badge = el('div', 'vz-badge', 'perspective'), legend = el('div', 'vz-legend'), gnote = el('div', 'vz-gnote');
     const empty = el('div', 'vz-busy on', esc(opt.emptyText || 'No model loaded yet'));
     const errBox = el('div', 'vz-err'); errBox.hidden = true;
     stage.append(badge, legend, empty, gnote, errBox); if (M.probe || M.measure) stage.append(hud);
     const hint = el('div', 'vz-hint'); if (M.hint) { stage.append(hint); host.classList.add('vz-hashint'); }
+    const chip = el('div', 'vz-toolchip', '<span class="vz-tdot"></span><span>Measuring: click two points</span>'), chipB = el('button', 'vz-btn', 'stop ✕'); chipB.type = 'button';
+    chip.append(chipB); chip.hidden = true; attachTip(chipB, 'stop'); stage.append(chip);
     const q = s => hud.querySelector(s);
 
-    const grp = title => {
+    // panel groups start collapsed; "open all" / "close all" sit sticky at the top once there are two or more
+    const setOpen = (g, on) => { const h = g.firstChild, b = g.lastChild; b.hidden = !on; h.setAttribute('aria-expanded', String(on)); g.classList.toggle('open', on); };
+    const sub = el('div', 'vz-subtools'), openAll = el('button', 'vz-btn vz-open', '▲ open all'), closeAll = el('button', 'vz-btn vz-close', '▼ close all');
+    [openAll, closeAll].forEach((b, i) => { b.type = 'button'; attachTip(b, i ? 'close all' : 'open all'); b.addEventListener('click', () => panel.querySelectorAll('.vz-grp').forEach(g => setOpen(g, !i))); sub.append(b); });
+    sub.hidden = true; panel.append(sub);
+    const grp = (title, color) => {
       const g = el('div', 'vz-grp'), h = el('button', 'vz-gh', '<span>' + esc(title) + '</span><span class="vz-chev">▶</span>'), b = el('div', 'vz-gbody');
-      h.type = 'button'; h.setAttribute('aria-expanded', 'false'); b.hidden = true;
-      h.addEventListener('click', () => { b.hidden = !b.hidden; h.setAttribute('aria-expanded', String(!b.hidden)); g.classList.toggle('open', !b.hidden); });
-      g.append(h, b); panel.append(g); host.classList.remove('vz-nopanel'); return b;
+      h.type = 'button'; if (color) g.style.setProperty('--gc', color); g.append(h, b); setOpen(g, false);
+      h.addEventListener('click', () => setOpen(g, b.hidden));
+      panel.append(g); host.classList.remove('vz-nopanel'); sub.hidden = panel.querySelectorAll('.vz-grp').length < 2; return b;
     };
     const row = (g, label) => { const r = el('div', 'vz-row'); if (label) r.append(el('label', '', esc(label))); g.append(r); return r; };
     const btn = (r, text, key, fn, tipKey) => { const b = el('button', 'vz-btn', esc(text) + (key ? '<kbd>' + esc(key) + '</kbd>' : '')); b.type = 'button'; b.addEventListener('click', fn); r.append(b); attachTip(b, tipKey || text); return b; };
@@ -120,13 +182,28 @@
     const select = (g, label, opts, val, fn, tipKey) => { const r = label ? row(g, label) : g, s = el('select');
       opts.forEach(([v, t]) => { const o = el('option', '', esc(t)); o.value = v; s.append(o); }); s.value = val; s.addEventListener('change', () => fn(s.value)); r.append(s); attachTip(label ? r : s, tipKey || label); return s; };
     if (opt.panel === false || !M.measure && !M.stats && !M.exportStl && !M.health) host.classList.add('vz-nopanel');
+    /* ---------- side panel width (drag, arrow keys, double-click resets) and hide, remembered per browser ---------- */
+    const PKEY = opt.panelKey || 'vz.panel', PW0 = 300;
+    let PS = (() => { try { return JSON.parse(localStorage.getItem(PKEY)) || {}; } catch (e) { return {}; } })();
+    const savePS = () => { try { localStorage.setItem(PKEY, JSON.stringify(PS)); } catch (e) {} };
+    function setPW(w, save) { const hw = host.getBoundingClientRect().width || 1200; w = Math.round(Math.max(240, Math.min(hw * .6, w)));
+      host.style.setProperty('--vz-pw', w + 'px'); PS.w = w; if (save) savePS(); }
+    if (PS.w) host.style.setProperty('--vz-pw', PS.w + 'px');
+    if (PS.hide) host.classList.add('vz-hidepanel');
+    split.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); split.setPointerCapture(e.pointerId); split.classList.add('on');
+      const mv = ev => setPW(host.getBoundingClientRect().right - ev.clientX - (host.classList.contains('max') ? 10 : 0), false);
+      const up = () => { split.classList.remove('on'); split.removeEventListener('pointermove', mv); split.removeEventListener('pointerup', up); split.removeEventListener('pointercancel', up); savePS(); act('panel width ' + PS.w + ' px'); };
+      split.addEventListener('pointermove', mv); split.addEventListener('pointerup', up); split.addEventListener('pointercancel', up); });
+    split.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); e.stopPropagation();
+      const cur = panel.getBoundingClientRect().width || PW0; setPW(cur + (e.key === 'ArrowLeft' ? 1 : -1) * (e.shiftKey ? 64 : 16), true); });
+    split.addEventListener('dblclick', () => { delete PS.w; host.style.removeProperty('--vz-pw'); savePS(); });
 
     /* ---------- three.js state ---------- */
     let renderer = null, scene, root, helpers, persp, ortho, cam, controls, hemi, key, grid, axes, boxHelper = null, cutLines = null, markA = null, markB = null, measLine = null;
     let started = false, failed = false, onScreen = true, dirtyFrames = 4, tw = null, drawnOnce = false;
     let autoRot = false, wireOn = false, wireAll = false, solidOn = true, flat = false, gridOn = true, boxOn = !!opt.boxOn, EX = 1, mode = 'model';
     let B = { min: [0, 0, 0], max: [1, 1, 1], c: [.5, .5, .5], s: [1, 1, 1], r: 1 };   // bounds, model frame, true scale
-    const PX_BUDGET = 2.6e6;
+    const PX_BUDGET = 2.6e6, MOVE_PX = 5;
     const dirty = (n = 3) => { dirtyFrames = Math.max(dirtyFrames, n); };
     const isHelper = o => { for (let p = o; p; p = p.parent) if (p.userData && p.userData.vzHelper) return true; return false; };
     const meshes = () => { const out = []; if (root) root.traverse(o => { if ((o.isMesh || o.isInstancedMesh) && !isHelper(o)) out.push(o); }); return out; };
@@ -267,25 +344,59 @@
       const hits = rc.intersectObjects(meshes().filter(m => m.material && (Array.isArray(m.material) || m.material.visible)), false);
       for (const h of hits) {
         if (planes.some(pl => pl.distanceToPoint(h.point) < 0)) continue;   // hidden by a section cut
-        const w = h.point, mp = fromW([w.x, w.y, w.z]); mp[2] = floorZ + (mp[2] - floorZ) / EX;
-        let slope = null; if (h.face) { const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); slope = Math.acos(Math.min(1, Math.abs(n.dot(UPW)))) * 180 / Math.PI; }
-        return { x: mp[0], y: mp[1], z: mp[2], slope, world: w.clone(), object: h.object };
+        return toPick(h.point, h);
       }
       return null;
     }
+    function toPick(w, h) { const mp = fromW([w.x, w.y, w.z]); mp[2] = floorZ + (mp[2] - floorZ) / EX;
+      let slope = null; if (h.face) { const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); slope = Math.acos(Math.min(1, Math.abs(n.dot(UPW)))) * 180 / Math.PI; }
+      return { x: mp[0], y: mp[1], z: mp[2], slope, world: w.clone(), object: h.object, hit: h }; }
     let meas = false, mA = null, mB = null;
     const measEl = hud.querySelector('.vz-meas');
-    function updateMeasure() {
-      [markA, markB, measLine].forEach(o => { if (o) { helpers.remove(o); o.geometry.dispose(); o.material.dispose(); } }); markA = markB = measLine = null;
-      const mk = p => { const m = new THREE.Mesh(new THREE.SphereGeometry(B.r * .008, 16, 12), new THREE.MeshBasicMaterial({ color: 0xfa9938, depthTest: false }));
-        m.position.set(...toW([p.x, p.y, zv(p.z)])); m.renderOrder = 5; helpers.add(m); return m; };
-      if (mA) markA = mk(mA); if (mB) markB = mk(mB);
-      if (mA && mB) { const g = new THREE.BufferGeometry().setFromPoints([markA.position, markB.position]);
-        measLine = new THREE.Line(g, new THREE.LineDashedMaterial({ color: 0xfa9938, dashSize: B.r * .02, gapSize: B.r * .012, depthTest: false })); measLine.computeLineDistances(); measLine.renderOrder = 5; helpers.add(measLine);
-        const dx = mB.x - mA.x, dy = mB.y - mA.y, dz = mB.z - mA.z;
+    // measure snapping on the triangle under the pointer: vertex, edge midpoint, along an edge, else the face
+    const SKEY = opt.snapKey || 'vz.snap', SNAPK = [['vertex', 'vertex'], ['midpoint', 'edge midpoint'], ['edge', 'along edge'], ['face', 'on face']];
+    const snapOn = Object.assign({ vertex: true, midpoint: true, edge: true, face: true }, (() => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) { return {}; } })());
+    const SNAPCOL = { vertex: 0x00e5ff, midpoint: 0x38fa79, edge: 0xdafa38, face: 0xfa9938 };
+    function triW(h) { const o = h.object, g = o.geometry, P = g && g.attributes && g.attributes.position; if (!h.face || !P) return null;
+      const m = new THREE.Matrix4().copy(o.matrixWorld); if (o.isInstancedMesh && h.instanceId != null) { const im = new THREE.Matrix4(); o.getMatrixAt(h.instanceId, im); m.multiply(im); }
+      return [h.face.a, h.face.b, h.face.c].map(i => new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(m)); }
+    function snapAt(cx, cy) {
+      const p = pickAt(cx, cy); if (!p || !p.hit || opt.pick) return p ? Object.assign(p, { snap: 'face' }) : null;
+      const tri = triW(p.hit); if (!tri) return snapOn.face ? Object.assign(p, { snap: 'face' }) : null;
+      const r = renderer.domElement.getBoundingClientRect(), mx = cx - r.left, my = cy - r.top;
+      const scr = v => { const q = v.clone().project(cam); return [(q.x + 1) / 2 * r.width, (1 - q.y) / 2 * r.height]; };
+      let best = null; const offer = (kind, v, lim, bias) => { if (!snapOn[kind]) return; const s2 = scr(v), d = Math.hypot(s2[0] - mx, s2[1] - my); if (d > lim) return; if (!best || d + bias < best.s) best = { s: d + bias, v, kind }; };
+      tri.forEach(v => offer('vertex', v, 12, -2));
+      [[0, 1], [1, 2], [2, 0]].forEach(([i, j]) => offer('midpoint', tri[i].clone().lerp(tri[j], .5), 12, 0));
+      if (!best && snapOn.edge) [[0, 1], [1, 2], [2, 0]].forEach(([i, j]) => { const a = scr(tri[i]), b = scr(tri[j]), vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1;
+        const t = Math.min(1, Math.max(0, ((mx - a[0]) * vx + (my - a[1]) * vy) / L2)); offer('edge', tri[i].clone().lerp(tri[j], t), 7, 0); });
+      if (best) return Object.assign(toPick(best.v, p.hit), { snap: best.kind });
+      return snapOn.face ? Object.assign(p, { snap: 'face' }) : null;
+    }
+    // markers reuse one sphere geometry and one material each (no new GPU objects per click)
+    let SG = null, MAT = null, LMAT = null, snapMk = null;
+    const sphere = (mat, s) => { if (!SG) SG = new THREE.SphereGeometry(1, 16, 12); const m = new THREE.Mesh(SG, mat); m.scale.setScalar(s); m.renderOrder = 5; m.userData.vzHelper = true; return m; };
+    function showSnap(p) {
+      if (!snapMk) { snapMk = sphere(new THREE.MeshBasicMaterial({ color: 0x00e5ff, depthTest: false, transparent: true, opacity: .85 }), 1); helpers.add(snapMk); }
+      snapMk.visible = !!(p && meas); if (snapMk.visible) { snapMk.material.color.setHex(SNAPCOL[p.snap] || 0xfa9938); snapMk.scale.setScalar(B.r * (p.snap === 'face' ? .006 : .011)); snapMk.position.set(...toW([p.x, p.y, zv(p.z)])); }
+      measEl.dataset.snap = p && meas ? (SNAPK.find(k => k[0] === p.snap) || ['', ''])[1] : ''; if (meas) updateMeasText(); dirty(2);
+    }
+    function updateMeasText() {
+      const sn = measEl.dataset.snap ? ' · snap: ' + measEl.dataset.snap : '';
+      if (mA && mB) { const dx = mB.x - mA.x, dy = mB.y - mA.y, dz = mB.z - mA.z;
         measEl.textContent = 'dist ' + L(Math.hypot(dx, dy, dz)) + ' · plan ' + L(Math.hypot(dx, dy)) + ' · ΔZ ' + L(dz) + (opt.formatLength ? '' : U); }
-      else measEl.textContent = meas ? (mA ? 'measure: click the second point' : 'measure: click the first point') : '';
-      dirty(2);
+      else measEl.textContent = meas ? (mA ? 'measure: click the second point' : 'measure: click the first point') + sn : '';
+    }
+    function updateMeasure() {
+      [markA, markB].forEach(o => { if (o) helpers.remove(o); }); if (measLine) { helpers.remove(measLine); measLine.geometry.dispose(); } markA = markB = measLine = null;
+      if (!MAT) { MAT = new THREE.MeshBasicMaterial({ color: 0xfa9938, depthTest: false }); LMAT = new THREE.LineDashedMaterial({ color: 0xfa9938, depthTest: false }); }
+      const mk = p => { const m = sphere(MAT, B.r * .008); m.position.set(...toW([p.x, p.y, zv(p.z)])); helpers.add(m); return m; };
+      if (mA) markA = mk(mA); if (mB) markB = mk(mB);
+      if (!meas && snapMk) snapMk.visible = false; chip.hidden = !meas;
+      if (mA && mB) { const g = new THREE.BufferGeometry().setFromPoints([markA.position, markB.position]); LMAT.dashSize = B.r * .02; LMAT.gapSize = B.r * .012;
+        measLine = new THREE.Line(g, LMAT); measLine.computeLineDistances(); measLine.renderOrder = 5; helpers.add(measLine);
+      }
+      updateMeasText(); dirty(2);
     }
 
     /* ---------- renderer, controls, render loop ---------- */
@@ -303,16 +414,22 @@
     }
     function gpuName(gl) { try { const x = gl.getExtension('WEBGL_debug_renderer_info'); return String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).replace(/^ANGLE \((.*)\)$/, '$1'); } catch (e) { return ''; } }
     let GPU = '', lastSz = '';
+    /* safe graphics: no antialias, 1x pixels, low-power GPU. On after a graphics reset, remembered per browser */
+    const GKEY = opt.gfxKey || 'vz.gfx';
+    let safeGfx = opt.safeGraphics != null ? !!opt.safeGraphics : (() => { try { return localStorage.getItem(GKEY) === 'safe'; } catch (e) { return false; } })();
+    let safeB = null;
+    function setSafe(on, why) { safeGfx = !!on; try { on ? localStorage.setItem(GKEY, 'safe') : localStorage.removeItem(GKEY); } catch (e) {}
+      if (safeB) safeB.classList.toggle('on', safeGfx); act((safeGfx ? 'safe graphics on' : 'safe graphics off') + (why ? ' (' + why + ')' : '')); }
     function resize() {
       dirty(4); if (!renderer) return; const r = stage.getBoundingClientRect(); if (!r.width || !r.height) return;
-      const pr = Math.max(.75, Math.min(2, devicePixelRatio || 1, Math.sqrt(PX_BUDGET / Math.max(1, r.width * r.height))));   // ≤ ~2.6 MP canvas
+      const pr = safeGfx ? 1 : Math.max(.75, Math.min(2, devicePixelRatio || 1, Math.sqrt(PX_BUDGET / Math.max(1, r.width * r.height))));   // ≤ ~2.6 MP canvas
       if (Math.abs(renderer.getPixelRatio() - pr) > .01) renderer.setPixelRatio(pr);
       renderer.setSize(r.width, r.height, false); persp.aspect = r.width / r.height; persp.updateProjectionMatrix(); fitOrtho();
       const sz = Math.round(r.width) + ' × ' + Math.round(r.height); if (sz !== lastSz) { if (lastSz) act('3D frame resized to ' + sz + ' px'); lastSz = sz; }
     }
     function buildRenderer() {
       const cv = document.createElement('canvas'); cv.className = 'vz-gl';
-      renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: !!opt.preserveDrawingBuffer });
+      renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: !safeGfx, alpha: true, powerPreference: safeGfx ? 'low-power' : 'high-performance', preserveDrawingBuffer: !!opt.preserveDrawingBuffer });
       renderer.setClearColor(0x000000, 0); renderer.localClippingEnabled = true;
       if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace || 'srgb';   // r152+: colour-managed, hex colours show as authored (r128 keeps its linear default for the same result)
       GPU = gpuName(renderer.getContext()); stage.prepend(cv);
@@ -330,11 +447,13 @@
       cv.addEventListener('dblclick', () => view('fit'));
       let down = null;
       cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; stage.focus({ preventScroll: true }); });
-      cv.addEventListener('pointerup', e => { if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4; down = null;
-        if (moved || !meas || e.button !== 0) return; const p = pickAt(e.clientX, e.clientY); if (!p) return;
-        if (!mA || mB) { mA = p; mB = null; } else mB = p; updateMeasure(); });
+      // a click that wobbles a few pixels is still a click: it only counts as a drag past MOVE_PX
+      cv.addEventListener('pointerup', e => { if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) >= MOVE_PX; down = null;
+        if (moved || !meas || e.button !== 0) return; const p = snapAt(e.clientX, e.clientY); if (!p) return;
+        if (!mA || mB) { mA = p; mB = null; } else mB = p; act('measure point (' + p.snap + ')'); updateMeasure(); });
       let pend = false;
-      if (M.probe) cv.addEventListener('pointermove', e => { if (pend || e.buttons) return; pend = true; requestAnimationFrame(() => { pend = false;
+      if (M.probe || M.measure) cv.addEventListener('pointermove', e => { if (pend || e.buttons) return; pend = true; requestAnimationFrame(() => { pend = false;
+        if (meas) showSnap(snapAt(e.clientX, e.clientY)); if (!M.probe) return;
         const p = pickAt(e.clientX, e.clientY);
         if (!p) { ['x', 'y', 'z', 's'].forEach(k => q('[data-p="' + k + '"]').textContent = '—'); return; }
         q('[data-p="x"]').textContent = L(p.x); q('[data-p="y"]').textContent = L(p.y); q('[data-p="z"]').textContent = L(p.z);
@@ -363,28 +482,35 @@
     function camRestore(s) { if (!s) return; if (s.o) setCam(true); cam.position.copy(s.p); controls.target.copy(s.t); if (s.o) { orthoH = s.h; ortho.zoom = s.z; fitOrtho(); } cam.lookAt(s.t); controls.update(); dirty(4); }
     function restart() { const s = camState(); teardown(); errBox.hidden = true; failed = false; started = false; if (cam === ortho) { cam = persp; } start(); camRestore(s); }
     const T0 = performance.now(), ACT = [], LOSS = []; let lostTimer = 0;
+    // the last resets are kept in this browser, so a crash that reloads the page still shows what happened before it
+    const TKEY = opt.trailKey || 'vz.trail';
+    const PREV = (() => { try { return JSON.parse(localStorage.getItem(TKEY)) || []; } catch (e) { return []; } })();
+    const saveTrail = () => { try { localStorage.setItem(TKEY, JSON.stringify(PREV.concat(LOSS.map(l => ({ date: l.date, time: l.time, up: l.up, hidden: l.hidden, before: l.before, fix: l.fix })), []).slice(-6))); } catch (e) {} };
     const ago = ms => ms < 90e3 ? Math.round(ms / 1000) + ' s' : ms < 5400e3 ? Math.round(ms / 60e3) + ' min' : (ms / 3600e3).toFixed(1) + ' h';
-    function act(t) { ACT.push([performance.now(), t]); if (ACT.length > 16) ACT.shift(); }
+    function act(t) { ACT.push([performance.now(), t]); if (ACT.length > 24) ACT.shift(); }
     function onLost(e) {
       e.preventDefault(); const now = performance.now();
-      LOSS.push({ t: now, time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }), up: ago(now - T0), hidden: document.hidden,
+      LOSS.push({ t: now, date: new Date().toLocaleDateString([], { month: 'short', day: 'numeric' }), time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }), up: ago(now - T0), hidden: document.hidden,
         before: ACT.filter(a => now - a[0] < 120e3).slice(-4).map(a => ago(now - a[0]) + ' before: ' + a[1]), fix: '' });
-      act('graphics reset by the browser');
+      act('graphics reset by the browser'); if (!safeGfx && opt.autoSafe !== false) setSafe(true, 'after a graphics reset'); saveTrail();
       if (LOSS.filter(l => now - l.t < 120e3).length >= 3) { clearTimeout(lostTimer); health();
         fail('The browser reset the 3D graphics three times in two minutes, so the viewer stopped retrying. Closing other 3D or video tabs usually helps.'); return; }
       gnote.textContent = 'Graphics reset by the browser — reconnecting…'; gnote.classList.add('on'); health();
       clearTimeout(lostTimer); lostTimer = setTimeout(() => recover('rebuilt with a new context'), 2500);
     }
     function onRestored() { clearTimeout(lostTimer); recover('restored by the browser'); }
-    function recover(how) { restart(); const l = LOSS[LOSS.length - 1]; if (l) l.fix = how; act('3D view ' + how); gnote.classList.remove('on'); health(); }
+    function recover(how) { restart(); const l = LOSS[LOSS.length - 1]; if (l) l.fix = how + (safeGfx ? ', safe graphics' : ''); act('3D view ' + how); saveTrail(); gnote.classList.remove('on'); health(); }
     let hStat = null;
     function gpuMB() { let b = 0; scene.traverse(o => { const g = o.geometry; if (!g || !g.attributes) return; Object.values(g.attributes).forEach(a => { if (a.array) b += a.array.byteLength; }); if (g.index) b += g.index.array.byteLength; }); return b / 1e6; }
     function health() {
       if (!hStat) return; const mp = renderer ? renderer.domElement.width * renderer.domElement.height / 1e6 : 0;
       hStat.innerHTML = 'graphics <b>' + esc(GPU || '—') + '</b><br>3D canvas <b>' + mp.toFixed(1) + ' MP</b> · mesh about <b>' + gpuMB().toFixed(1) + ' MB</b>' +
         '<br>three.js <b>r' + REV + '</b> · page open <b>' + ago(performance.now() - T0) + '</b> · graphics resets <b>' + LOSS.length + '</b>' +
-        (LOSS.length ? '<div class="vz-glog">' + LOSS.slice(-6).reverse().map(l => '<div><b>' + l.time + '</b> after ' + l.up + (l.hidden ? ', <span class="vz-warn">tab in the background</span>' : '') +
-          (l.fix ? ' → ' + esc(l.fix) : '') + '<br>' + esc(l.before.length ? l.before.join(' · ') : 'nothing happened on this page in the 2 minutes before') + '</div>').join('') + '</div>' : '');
+        '<br>graphics mode <b>' + (safeGfx ? 'safe' : 'full') + '</b>' + (safeGfx ? ' (no smoothing, 1× pixels, low-power chip)' : '');
+      const row1 = (l, old) => '<div><b>' + (old && l.date ? esc(l.date) + ' ' : '') + esc(l.time) + '</b> after ' + esc(l.up) + (l.hidden ? ', <span class="vz-warn">tab in the background</span>' : '') +
+        (l.fix ? ' → ' + esc(l.fix) : '') + '<br>' + esc(l.before && l.before.length ? l.before.join(' · ') : 'nothing happened on this page in the 2 minutes before') + '</div>';
+      if (LOSS.length) hStat.innerHTML += '<div class="vz-glog">' + LOSS.slice(-6).reverse().map(l => row1(l)).join('') + '</div>';
+      if (PREV.length) hStat.innerHTML += '<div class="vz-glog"><div class="vz-gold">before this page was loaded</div>' + PREV.slice().reverse().map(l => row1(l, true)).join('') + '</div>';
     }
     document.addEventListener('visibilitychange', () => act(document.hidden ? 'tab hidden' : 'tab shown again'));
 
@@ -456,7 +582,7 @@
       controls.update(); dirty(4); }
     function setHint() { if (!M.hint) return; hint.innerHTML = (opt.hint || ((nav === 'pan' ? 'drag empty space to pan · Shift-drag to orbit' : 'drag empty space to orbit · right-drag or Shift-drag to pan') +
       ' · scroll or pinch to zoom · double-click to fit')) + (M.help ? ' · <b>? how to move</b> lists every control' : ''); }
-    function navHelp() { const r = (k, d) => '<div class="vz-hrow"><span class="vz-hk">' + k + '</span><span>' + d + '</span></div>', h = t => '<div class="vz-hh">' + t + '</div>';
+    function navHelp() { const r = (k, d) => '<div class="vz-hrow"><span class="vz-hk">' + capsHTML(k) + '</span><span>' + d + '</span></div>', h = t => '<div class="vz-hh">' + t + '</div>';
       const o = [h('Turn (orbit)'), r('drag empty space', 'turns the model (with <b>orbit</b> on)'), r('Shift + drag', 'turns the model (with <b>pan</b> on)'), r('one-finger drag', 'on a touch screen, follows the drag choice')];
       if (M.cube) o.push(r('view cube', 'click a face or corner dot to look from there; drag it to turn'));
       if (M.autoRotate) o.push(r('auto-rotate · R', 'slowly turns the model'));
@@ -465,9 +591,11 @@
       if (M.zoomButtons) o.push(r('zoom + / zoom − · + / − keys', 'same, by button or key; hold the button to keep going'), r('Shift · Option (Alt)', 'add to a zoom button or key: Shift is fine (¼), Option is fast (3×)'));
       if (M.zoomRegion) o.push(r('zoom region · Z', 'drag a box to zoom to it; Option (Alt) + drag does it too'));
       o.push(r('fit · F', 'frames the whole model; double-click the view does too'));
-      if (M.views || M.ortho) { o.push(h('Views')); if (M.views) o.push(r('1 – 4', 'iso, top, front, right')); if (M.ortho) o.push(r('O', 'perspective or orthographic')); }
+      if (M.views || M.ortho) { o.push(h('Views')); if (M.views) o.push(r('1–4', 'iso, top, front, right')); if (M.ortho) o.push(r('O', 'perspective or orthographic')); }
       if (M.maximize) o.push(r('maximize · X', 'fills the window; Esc leaves'));
-      (opt.helpRows || []).forEach(x => { if (x.length === 1) o.push(h(esc(x[0]))); else o.push(r(esc(x[0]), esc(x[1]))); });
+      if (M.panelToggle && opt.panel !== false) o.push(r('panel · P', 'hides or shows the side panel; drag its left edge to resize it'));
+      if (M.measure) o.push(h('Measure'), r('measure · M', 'click two points; they snap to vertices, edge midpoints and edges (turn kinds off in the panel)'), r('Esc', 'stops measuring'));
+      (opt.helpRows || []).forEach(x => { if (x.length === 1) o.push(h(esc(x[0]))); else o.push(r(x[0], esc(x[1]))); });
       o.push('<div class="vz-hnote">Keys work after you click inside the 3D view, and never while you\'re typing in a field. Esc closes this list.</div>'); return o.join(''); }
     setHint();
     // Safari sends trackpad pinch as gesture events, not ctrl + wheel: turn them into zoom too
@@ -501,10 +629,11 @@
     }
 
     /* ---------- bars ---------- */
+    const barLbl = t => { const s = el('span', 'vz-bar-lbl', esc(t)); s.style.setProperty('--lc', GCOL[t]); return s; };
     const KEYS = {}; let orthoB = null, rotB = null, maxB = null, wfB = null, soB = null, grB = null, bxB = null, meB = null;
     function setMax(on) { host.classList.toggle('max', on); document.body.classList.toggle('vz-maxed', on); if (maxB) maxB.classList.toggle('on', on); act(on ? 'maximized' : 'left maximize'); setTimeout(resize, 30); }
     const vb = bars.view;
-    if (M.views || M.ortho || M.autoRotate || M.zoomRegion || M.maximize) vb.append(el('span', 'vz-bar-lbl', 'View'));
+    if (M.views || M.ortho || M.autoRotate || M.zoomRegion || M.maximize) vb.append(barLbl('View'));
     let r1 = row(vb);
     if (M.views) { [['iso', '1'], ['top', '2'], ['front', '3'], ['right', '4'], ['fit', 'F']].forEach(([n, k]) => { btn(r1, n, k, () => view(n)); KEYS[k.toLowerCase()] = () => view(n); }); }
     r1 = row(vb);
@@ -517,15 +646,20 @@
         const stop = () => { clearInterval(t); t = null; };
         b.addEventListener('pointerdown', e => { if (e.button !== 0) return; const m = zoomMult(e); zoomBy(Math.pow(f, m)); stop(); t = setInterval(() => zoomBy(Math.pow(f, m * .5)), 90); });
         ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop)); }); }
-    if (M.help) { const w = el('div', 'vz-helpw'); helpB = btn(w, '? how to move', '', e => { e.stopPropagation(); helpPop.hidden = !helpPop.hidden; }, 'how to move');
+    // the list opens under its button, right-aligned, or left-aligned when the button sits near the left edge (the bar wrapped)
+    function placeHelp() { helpPop.style.left = helpPop.style.right = ''; const r = helpPop.getBoundingClientRect(); if (r.left < 8) { helpPop.style.left = '0'; helpPop.style.right = 'auto'; } }
+    if (M.help) { const w = el('div', 'vz-helpw'); helpB = btn(w, '? how to move', '', e => { e.stopPropagation(); helpPop.hidden = !helpPop.hidden; if (!helpPop.hidden) placeHelp(); }, 'how to move');
       helpB.setAttribute('aria-haspopup', 'true'); helpPop = el('div', 'vz-helppop', navHelp()); helpPop.hidden = true; w.append(helpPop); vb.append(w);
       helpPop.addEventListener('click', e => e.stopPropagation()); document.addEventListener('click', e => { if (!w.contains(e.target)) helpPop.hidden = true; });
       KEYS['?'] = () => helpB.click(); }
-    if (M.maximize) { maxB = btn(vb, 'maximize', 'X', () => setMax(!host.classList.contains('max'))); maxB.classList.add('vz-push'); KEYS.x = () => maxB.click();
+    if (M.panelToggle && opt.panel !== false) { const pb = btn(vb, 'panel', 'P', () => setPanelHidden(!host.classList.contains('vz-hidepanel'))); pb.classList.add('vz-panelb', 'vz-push');
+      pb.classList.toggle('on', !host.classList.contains('vz-hidepanel')); KEYS.p = () => pb.click();
+      function setPanelHidden(h) { host.classList.toggle('vz-hidepanel', h); pb.classList.toggle('on', !h); PS.hide = h || undefined; savePS(); act(h ? 'side panel hidden' : 'side panel shown'); setTimeout(resize, 30); } }
+    if (M.maximize) { maxB = btn(vb, 'maximize', 'X', () => setMax(!host.classList.contains('max'))); if (!vb.querySelector('.vz-panelb')) maxB.classList.add('vz-push'); KEYS.x = () => maxB.click();
       maxB.addEventListener('animationend', () => maxB.classList.remove('vz-flash')); }
 
     const db = bars.display;
-    if (M.shading || M.wireframe || M.solid || M.grid || M.box || M.exaggerate) db.append(el('span', 'vz-bar-lbl', 'Display'));
+    if (M.shading || M.wireframe || M.solid || M.grid || M.box || M.exaggerate) db.append(barLbl('Display'));
     let modeSel = null, surfSel = null;
     if (M.shading) { modeSel = select(db, 'shading', (opt.shadingModes || [['model', 'Model colours'], ['clay', 'Clay'], ['normals', 'Normals'], ['xray', 'X-ray']]), 'model', v => setMode(v)); }
     r1 = row(db);
@@ -544,7 +678,7 @@
     function setLight() { const az = (lAz ? +lAz.value : 315) * Math.PI / 180, elv = (lEl ? +lEl.value : 38) * Math.PI / 180;
       const d = toW([Math.cos(elv) * Math.sin(az), Math.cos(elv) * Math.cos(az), Math.sin(elv)]), c = centerW();
       key.position.set(c.x + d[0] * B.r * 4, c.y + d[1] * B.r * 4, c.z + d[2] * B.r * 4); key.target.position.copy(c); key.intensity = (lIn ? +lIn.value : .9) * LK; dirty(3); }
-    if (M.light) { lb.append(el('span', 'vz-bar-lbl', 'Light'));
+    if (M.light) { lb.append(barLbl('Light'));
       lAz = range(lb, 'azimuth', 0, 360, 1, 315, '°', setLight); lEl = range(lb, 'elevation', 5, 90, 1, 38, '°', setLight); lIn = range(lb, 'intensity', 0, 2, .05, .9, '', setLight); }
 
     const sb = bars.section, cutIn = {};
@@ -552,7 +686,7 @@
       CUTAX.forEach(a => { const k = 'xyz'.indexOf(a); [0, 1].forEach(end => { const i = cutIn[a + end]; if (!i) return;
         i.min = Math.floor(B.min[k] / st) * st; i.step = st; i.setVal(end ? Math.ceil(B.max[k] / st) * st : i.min, Math.ceil(B.max[k] / st) * st); i.min = Math.floor(B.min[k] / st) * st; }); }); }
     function resetCuts() { Object.keys(cut).forEach(k => cut[k] = null); rangeCuts(); updateCuts(); }
-    if (M.section) { sb.append(el('span', 'vz-bar-lbl', 'Section cut')); attachTip(sb.lastChild, 'section cut');
+    if (M.section) { sb.append(barLbl('Section cut')); attachTip(sb.lastChild, 'section cut');
       CUTAX.forEach(a => [0, 1].forEach(end => { const lbl = a.toUpperCase() + (end ? ' to' : ' from');
         const i = range(sb, lbl, 0, 1, .01, end ? 1 : 0, U, v => { const k = 'xyz'.indexOf(a), lo = B.min[k], hi = B.max[k];
           cut[a + end] = end ? (v >= hi - 1e-9 ? null : v) : (v <= lo + 1e-9 ? null : v); updateCuts(); }, 'section cut');
@@ -561,11 +695,17 @@
 
     /* ---------- side panel ---------- */
     let mStat = null, exStat = null;
-    if (opt.panel !== false && (M.measure || M.stats)) { const g = grp(opt.measureTitle || 'Measure & model');
-      if (M.measure) { const r = row(g); meB = btn(r, 'measure', 'M', () => { meas = !meas; meB.classList.toggle('on', meas); stage.classList.toggle('measuring', meas); if (!meas) mA = mB = null; updateMeasure(); }); KEYS.m = () => meB.click();
-        btn(r, 'clear', '', () => { mA = mB = null; updateMeasure(); }, 'measure'); }
+    function setMeas(on) { meas = !!on; if (meB) meB.classList.toggle('on', meas); stage.classList.toggle('measuring', meas); if (!meas) { mA = mB = null; measEl.dataset.snap = ''; } act(meas ? 'measure on' : 'measure off'); updateMeasure(); }
+    chipB.addEventListener('click', () => setMeas(false));
+    if (opt.panel !== false && (M.measure || M.stats)) { const g = grp(opt.measureTitle || 'Measure & model', GCOL.Measure);
+      if (M.measure) { const r = row(g); meB = btn(r, 'measure', 'M', () => setMeas(!meas)); KEYS.m = () => meB.click();
+        btn(r, 'clear', '', () => { mA = mB = null; updateMeasure(); }, 'measure');
+        const sr = row(g, 'snap to'); sr.classList.add('vz-snaprow'); attachTip(sr, 'snap');
+        SNAPK.forEach(([k, word]) => { const lb = el('label', 'vz-chk'), c = el('input'); c.type = 'checkbox'; c.checked = !!snapOn[k];
+          c.addEventListener('change', () => { snapOn[k] = c.checked; try { localStorage.setItem(SKEY, JSON.stringify(snapOn)); } catch (e) {} });
+          lb.style.setProperty('--sc', '#' + SNAPCOL[k].toString(16).padStart(6, '0')); lb.append(c, document.createTextNode(word)); sr.append(lb); }); }
       if (M.stats) { mStat = el('div', 'vz-stats'); g.append(mStat); }
-    } else if (M.measure) { const r = row(bars.view); if (maxB) bars.view.insertBefore(r, maxB); meB = btn(r, 'measure', 'M', () => { meas = !meas; meB.classList.toggle('on', meas); stage.classList.toggle('measuring', meas); if (!meas) mA = mB = null; updateMeasure(); }); KEYS.m = () => meB.click(); }
+    } else if (M.measure) { const r = row(bars.view); if (maxB) bars.view.insertBefore(r, maxB); meB = btn(r, 'measure', 'M', () => setMeas(!meas)); KEYS.m = () => meB.click(); }
     function stats() {
       if (!mStat) return; if (!hasModel) { mStat.textContent = 'no model yet'; return; }
       let tris = 0, verts = 0; meshes().forEach(m => { const g = m.geometry; if (!g || !g.attributes.position) return; const n = g.attributes.position.count, k = m.isInstancedMesh ? m.count : 1; verts += n * k; tris += (g.index ? g.index.count / 3 : n / 3) * k; });
@@ -573,11 +713,12 @@
         '<br>from <b>' + B.min.map(v => fmt(v, 1)).join(', ') + '</b> to <b>' + B.max.map(v => fmt(v, 1)).join(', ') + '</b>' +
         '<br>meshes <b>' + meshes().length + '</b> · triangles <b>' + Math.round(tris).toLocaleString() + '</b> · vertices <b>' + verts.toLocaleString() + '</b>';
     }
-    if (opt.panel !== false && M.exportStl) { const g = grp('Export model'); const r = row(g); const eb = btn(r, 'export STL', '', () => exportSTL(), 'export'); eb.classList.add('vz-primary');
+    if (opt.panel !== false && M.exportStl) { const g = grp('Export model', GCOL.Export); const r = row(g); const eb = btn(r, 'export STL', '', () => exportSTL(), 'export'); eb.classList.add('vz-primary');
       exStat = el('div', 'vz-note', 'Binary STL of the visible model, Z-up, at true scale (' + (UNITS || 'model units') + ')' + (opt.zip === false ? '.' : ', saved as a .zip.')); g.append(exStat);
       // inside a claude.ai Artifact with no save hook: hide the group when the downloads capability is not granted
       if (!opt.save && global.claude && typeof global.claude.use === 'function') global.claude.use('downloads').then(d => { if (!d) g.parentNode.hidden = true; }).catch(() => {}); }
-    if (opt.panel !== false && M.health) { const g = grp('3D health'); hStat = el('div', 'vz-stats'); g.append(hStat);
+    if (opt.panel !== false && M.health) { const g = grp('3D health', GCOL.Health); hStat = el('div', 'vz-stats'); g.append(hStat);
+      const hr = row(g); safeB = btn(hr, 'safe graphics', '', () => { setSafe(!safeGfx, 'by hand'); restart(); health(); }); safeB.classList.toggle('on', safeGfx);
       g.append(el('div', 'vz-note', 'The browser can take the 3D graphics away at any time (low graphics memory, too many 3D tabs, a graphics switch or driver reset). The viewer then rebuilds itself and logs what happened just before.'));
       setInterval(() => { if (!g.hidden) health(); }, 5000); }
 
@@ -659,7 +800,10 @@
       get camera() { return cam; }, get renderer() { return renderer; }, get controls() { return controls; }, get bounds() { return B; },
       setObject, add(obj) { root.add(obj); return refresh({ refit: !hasModel }); }, clear, refresh, view, fit: () => view('fit'),
       setOrtho: setCam, setNav, get nav() { return nav; }, zoomBy, setMode, setLegend, setMaximized: setMax, flash: flashMax, dirty, pick: pickAt, exportSTL, health, toModel: fromW, toWorld: toW,
-      group: title => grp(title), ui: { row, button: btn, range, select, tip: attachTip },
+      group: (title, color) => grp(title, color), ui: { row, button: btn, range, select, tip: attachTip },
+      setMeasure: setMeas, get snap() { return Object.assign({}, snapOn); }, setSnap(k, on) { if (k in snapOn) { snapOn[k] = !!on; try { localStorage.setItem(SKEY, JSON.stringify(snapOn)); } catch (e) {} } },
+      setSafeGraphics(on) { setSafe(on, 'by the page'); if (started) restart(); health(); }, get safeGraphics() { return safeGfx; },
+      setPanelWidth: w => setPW(w, true), log: act,
       addButton(barName, s) { const b = btn(row(bars[barName] || bars.display), s.label, s.key || '', () => { if (s.toggle) b.classList.toggle('on'); s.onClick && s.onClick(b.classList.contains('on'), api); dirty(3); });
         if (s.tip) attachTip(b, '', [s.tip[0], s.tip[1], s.key || '']); if (s.key) KEYS[s.key.toLowerCase()] = () => b.click(); return b; },
       addKey(k, fn) { KEYS[k.toLowerCase()] = fn; },
@@ -692,12 +836,12 @@
     const M = Object.assign({}, MODULES, modules || {}), pick = [['mouse', 1], ['orbit', M.nav], ['pan', M.nav], ['zoom +', M.zoomButtons], ['zoom −', M.zoomButtons], ['how to move', M.help], ['probe', M.probe], ['iso', M.views], ['top', M.views], ['front', M.views], ['right', M.views], ['fit', M.views],
       ['view cube', M.cube], ['ortho', M.ortho], ['auto-rotate', M.autoRotate], ['zoom region', M.zoomRegion], ['maximize', M.maximize], ['shading', M.shading], ['surface', M.solid],
       ['wireframe', M.wireframe], ['solid', M.solid], ['box', M.box], ['grid + axes', M.grid], ['Z exaggerate', M.exaggerate], ['azimuth', M.light], ['elevation', M.light], ['intensity', M.light],
-      ['section cut', M.section], ['measure', M.measure], ['export', M.exportStl], ['health', M.health]];
+      ['section cut', M.section], ['measure', M.measure], ['export', M.exportStl], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
     const rows = pick.filter(p => p[1]).map(p => TIPS[p[0]]).concat(extraRows || []);
-    const col = { Mouse: '#38dafa', View: '#38fa79', Display: '#dafa38', Light: '#fa9938', 'Section cut': '#fa3899', Measure: '#ea38fa', Export: '#3879fa' };
+    const col = GCOL;
     return '<table><thead><tr><th>Control</th><th>Group</th><th>What it does</th><th>Hot key</th></tr></thead><tbody>' +
-      rows.map(t => '<tr><td><strong>' + esc(t[0]) + '</strong></td><td><span class="tid" style="--tc:' + (col[t[3]] || '#38dafa') + '">' + esc(t[3] || '') + '</span></td><td>' + esc(t[1]) + '</td><td>' + esc(t[2] || '—') + '</td></tr>').join('') + '</tbody></table>';
+      rows.map(t => '<tr><td><strong>' + esc(t[0]) + '</strong></td><td><span class="tid" style="--tc:' + (col[t[3]] || '#38dafa') + '">' + esc(t[3] || '') + '</span></td><td>' + esc(t[1]) + '</td><td>' + (t[2] ? capsHTML(t[2]) : '—') + '</td></tr>').join('') + '</tbody></table>';
   }
 
-  global.VZ = { create, controlsTable, zip: zipBlob, TIPS, MODULES, VERSION };
+  global.VZ = { create, controlsTable, zip: zipBlob, caps: capsHTML, rich: richHTML, TIPS, MODULES, VERSION };
 })(typeof window !== 'undefined' ? window : this);

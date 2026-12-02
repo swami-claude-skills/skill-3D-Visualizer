@@ -1,13 +1,14 @@
-/* ===== VZ 3D Visualizer v1.1.1 — Swami's reusable three.js viewer (look taken from the Image to Relief viewer).
+/* ===== VZ 3D Visualizer v1.2.0 — Swami's reusable three.js viewer (look taken from the Image to Relief viewer).
    Uses the vibe-dashboard tokens (--bg, --panel, --panel-2, --cyan, --border, --text*, --mono, --sans);
    the fallbacks below keep it right on a page that does not define them. ===== */
 .vz{--vz-bg:var(--bg,#0d0d0f);--vz-panel:var(--panel,#141418);--vz-panel-2:var(--panel-2,#1a1a20);--vz-cyan:var(--cyan,#00e5ff);
   --vz-border:var(--border,#26262e);--vz-text:var(--text,#e8e8ec);--vz-dim:var(--text-dim,#9aa0aa);--vz-mute:var(--text-mute,#6a6f78);
   --vz-mono:var(--mono,'JetBrains Mono',monospace);--vz-sans:var(--sans,'DM Sans',sans-serif);
   --vz-orange:#fa9938;--vz-pink:#fa3899;--vz-green:var(--green,#00ff88);
-  position:relative;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;align-items:start;font-family:var(--vz-sans);color:var(--vz-text)}
-.vz.vz-nopanel{grid-template-columns:minmax(0,1fr)}
-@media(max-width:900px){.vz{grid-template-columns:1fr}}
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr) 10px var(--vz-pw,300px);gap:12px 3px;align-items:start;font-family:var(--vz-sans);color:var(--vz-text)}
+.vz.vz-nopanel,.vz.vz-hidepanel{grid-template-columns:minmax(0,1fr)}
+.vz-nopanel>.vz-split,.vz-hidepanel>.vz-split,.vz-hidepanel>.vz-panel{display:none}
+@media(max-width:900px){.vz,.vz.max{grid-template-columns:1fr}.vz>.vz-split{display:none}}
 @media(max-width:520px){.vz-badge{display:none}.vz-hud{min-width:0}}
 .vz *{box-sizing:border-box}
 .vz-frame{display:flex;flex-direction:column;min-width:0;height:var(--vz-h,max(440px,calc(100vh - var(--stack-h,0px) - var(--sechead-h,0px) - 90px)));border:1px solid var(--vz-border);border-radius:10px;overflow:hidden;background:var(--vz-panel-2)}
@@ -16,8 +17,8 @@
 .vz-stage canvas.vz-gl{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
 .vz-stage.measuring canvas.vz-gl,.vz-stage.zooming canvas.vz-gl,.vz-stage.alt-zoom canvas.vz-gl{cursor:crosshair}
 /* maximize: the whole viewer fills the browser window (Esc or X exits) */
-.vz.max{position:fixed;inset:0;z-index:2000;background:var(--vz-bg);padding:10px;grid-template-columns:minmax(0,1fr) 300px}
-.vz.max.vz-nopanel{grid-template-columns:minmax(0,1fr)}
+.vz.max{position:fixed;inset:0;z-index:2000;background:var(--vz-bg);padding:10px;grid-template-columns:minmax(0,1fr) 10px var(--vz-pw,300px)}
+.vz.max.vz-nopanel,.vz.max.vz-hidepanel{grid-template-columns:minmax(0,1fr)}
 .vz.max .vz-frame{height:calc(100vh - 20px)}
 .vz.max .vz-panel{max-height:calc(100vh - 20px)}
 body.vz-maxed{overflow:hidden}
@@ -45,7 +46,7 @@ body.vz-maxed{overflow:hidden}
 .vz-bar-top{border-bottom:1px solid var(--vz-border)}
 .vz-bar-bot{border-top:1px solid var(--vz-border)}
 .vz-bar:empty,.vz-bar[hidden]{display:none}
-.vz-bar-lbl{font-family:var(--vz-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--vz-cyan)}
+.vz-bar-lbl{font-family:var(--vz-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--lc,var(--vz-cyan));font-weight:600}
 .vz-bar .vz-push{margin-left:auto}
 .vz-bar .vz-sep{width:1px;align-self:stretch;background:var(--vz-border);margin:0 4px}
 .vz-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:5px 0}
@@ -65,18 +66,19 @@ body.vz-maxed{overflow:hidden}
 .vz-btn kbd{font-family:var(--vz-mono);font-size:9.5px;opacity:.6;margin-left:4px}
 .vz-btn.vz-primary{color:var(--vz-cyan);border-color:rgba(0,229,255,.5)}
 .vz-btn:disabled{opacity:.5;cursor:default}
-/* the Maximize button flashes 5 times each time the viewer comes into view, so people notice it */
+/* the Maximize button flashes 3 times (about 5 s) each time the viewer comes into view, so people notice it */
 @keyframes vzflash{0%,100%{background:transparent;color:var(--vz-dim);box-shadow:none}50%{background:var(--vz-cyan);color:#0d0d0f;box-shadow:0 0 12px rgba(0,229,255,.7)}}
-.vz-btn.vz-flash{animation:vzflash 1.6s ease-in-out 5}
+.vz-btn.vz-flash{animation:vzflash 1.6s ease-in-out 3}
 @media (prefers-reduced-motion: reduce){.vz-btn.vz-flash{animation-duration:2s}}
 /* side panel: collapsible groups, all start collapsed */
 .vz-panel{display:flex;flex-direction:column;gap:10px;max-height:var(--vz-h,max(380px,calc(100vh - var(--stack-h,0px) - var(--sechead-h,0px) - 90px)));overflow:auto;padding-right:2px}
 .vz-nopanel .vz-panel{display:none}
 .vz-grp{background:var(--vz-panel-2);border:1px solid var(--vz-border);border-radius:9px;padding:9px 10px}
-.vz-gh{all:unset;box-sizing:border-box;width:100%;display:flex;justify-content:space-between;align-items:center;cursor:pointer;font-family:var(--vz-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--vz-cyan);font-weight:500}
+.vz-grp{border-left:3px solid var(--gc,var(--vz-border))!important}
+.vz-gh{all:unset;box-sizing:border-box;width:100%;display:flex;justify-content:space-between;align-items:center;cursor:pointer;font-family:var(--vz-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--gc,var(--vz-cyan));font-weight:600}
 .vz-gh:focus-visible{outline:1px solid var(--vz-cyan);outline-offset:3px;border-radius:4px}
 .vz-chev{font-size:9px;color:var(--vz-mute);transition:transform .15s}
-.vz-grp.open .vz-chev{transform:rotate(90deg);color:var(--vz-cyan)}
+.vz-grp.open .vz-chev{transform:rotate(90deg);color:var(--gc,var(--vz-cyan))}
 .vz-gbody{margin-top:7px}
 .vz-gbody[hidden]{display:none}
 .vz-stats{font-family:var(--vz-mono);font-size:11px;color:var(--vz-dim);line-height:1.65}
@@ -88,7 +90,18 @@ body.vz-maxed{overflow:hidden}
 .vz-tip{position:fixed;z-index:2100;max-width:280px;background:var(--panel-2,#1a1a20);border:1px solid var(--cyan,#00e5ff);border-radius:8px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.55);font-family:var(--sans,'DM Sans',sans-serif);font-size:13px;line-height:1.5;color:var(--text-dim,#9aa0aa);pointer-events:none;opacity:0;transform:translateY(4px);transition:opacity .12s,transform .12s}
 .vz-tip.show{opacity:1;transform:none}
 .vz-tip .t{color:var(--text,#e8e8ec);font-weight:600;margin-bottom:4px}
-.vz-tip .k{font-family:var(--mono,'JetBrains Mono',monospace);font-size:10.5px;color:var(--cyan,#00e5ff);margin-top:6px}
+.vz-tip .k{font-family:var(--mono,'JetBrains Mono',monospace);font-size:10.5px;color:var(--text-mute,#6a6f78);margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08);line-height:1.9}
+.vz-tip .k>span:first-child{margin-right:4px;letter-spacing:.06em;text-transform:uppercase}
+/* keycaps (tooltips, how-to-move list, controls table) */
+.vz-kc{display:inline-block;min-width:1.5em;padding:0 .4em;margin:0 1px;border:1px solid rgba(0,229,255,.55);border-bottom-width:2px;border-radius:4px;background:rgba(0,229,255,.08);color:#00e5ff;font-family:var(--mono,'JetBrains Mono',monospace);font-size:11px;line-height:1.45;text-align:center;font-style:normal;white-space:nowrap}
+.vz-kj{color:var(--text-mute,#6a6f78);margin:0 2px}
+/* rich tooltip text */
+.vz-rt-lead{color:#fff;font-weight:600}
+.vz-rt-num{color:#fff;font-weight:600;font-variant-numeric:tabular-nums}
+.vz-rt-act{color:#5ee7ff}
+.vz-rt-chip{color:#eafcff;font-weight:600;background:rgba(0,229,255,.09);border:1px solid rgba(0,229,255,.28);border-radius:3px;padding:0 4px;white-space:nowrap}
+.vz-rt-bul{display:inline-block;margin-top:4px;color:var(--cyan,#00e5ff);font-weight:700;margin-right:6px;opacity:.85}
+.vz-rt-red{color:#ff6b66}.vz-rt-green{color:#38fa79}.vz-rt-blue{color:#6b9bff}.vz-rt-pink{color:#fa3899}.vz-rt-orange{color:#fa9938}
 /* navigation: drag orbit/pan, zoom +/−, "? how to move" list, hint line under the model */
 .vz-seg{gap:0!important}
 .vz-seg .vz-btn{border-radius:0;margin-left:-1px}
@@ -102,9 +115,32 @@ body.vz-maxed{overflow:hidden}
 .vz-hh:first-child{margin-top:0}
 .vz-hrow{display:grid;grid-template-columns:minmax(110px,40%) 1fr;gap:8px;font-size:12px;line-height:1.35;padding:2px 0;color:var(--vz-dim)}
 .vz-hrow b{color:var(--vz-cyan);font-weight:500}
-.vz-hk{font-family:var(--vz-mono);font-size:11px;color:var(--vz-text)}
+.vz-hk{font-family:var(--vz-mono);font-size:11px;color:var(--vz-text);line-height:1.8}
 .vz-hnote{margin-top:8px;font-size:11px;color:var(--vz-mute)}
 .vz-hint{position:absolute;left:10px;bottom:8px;max-width:calc(100% - 20px);background:rgba(13,13,15,.72);border-radius:6px;padding:3px 8px;font-family:var(--vz-mono);font-size:11px;color:var(--vz-dim);pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.85);z-index:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vz-hint b{color:var(--vz-cyan);font-weight:500}
 .vz-hashint .vz-legend{bottom:30px}
 @media(max-width:520px){.vz-hint{white-space:normal;font-size:10.5px}}
+
+/* v1.2.0: panel splitter, open/close all, measure chip, snap toggles */
+.vz-split{align-self:stretch;cursor:col-resize;border-radius:4px;position:relative;touch-action:none;outline:none}
+.vz-split::after{content:'';position:absolute;left:3px;right:3px;top:50%;height:36px;margin-top:-18px;border-radius:2px;background:repeating-linear-gradient(0deg,var(--vz-mute) 0 2px,transparent 2px 5px)}
+.vz-split:hover,.vz-split.on,.vz-split:focus-visible{background:rgba(0,229,255,.18)}
+.vz-split:hover::after,.vz-split.on::after,.vz-split:focus-visible::after{background:repeating-linear-gradient(0deg,var(--vz-cyan) 0 2px,transparent 2px 5px)}
+.vz-subtools{display:flex;gap:6px;justify-content:flex-end;position:sticky;top:0;z-index:5;background:var(--vz-bg);padding:0 0 4px}
+.vz-subtools[hidden]{display:none}
+.vz-subtools .vz-open{color:#38fa79;border-color:rgba(56,250,121,.5)}
+.vz-subtools .vz-close{color:#fa3899;border-color:rgba(250,56,153,.5)}
+.vz-subtools .vz-open:hover{background:rgba(56,250,121,.12)}.vz-subtools .vz-close:hover{background:rgba(250,56,153,.12)}
+.vz-toolchip{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:8px;font-family:var(--vz-mono);font-size:12px;color:#ea38fa;background:rgba(13,13,15,.92);border:1px solid rgba(234,56,250,.55);border-radius:16px;padding:3px 4px 3px 11px;box-shadow:0 2px 10px rgba(0,0,0,.4);white-space:nowrap}
+.vz-toolchip[hidden]{display:none}
+.vz-tdot{width:8px;height:8px;border-radius:50%;background:#ea38fa;animation:vzpulse 1.4s ease-in-out infinite}
+.vz-toolchip .vz-btn{border-radius:12px;padding:2px 10px;color:#fa3899;border-color:rgba(250,56,153,.55)}
+.vz-toolchip .vz-btn:hover{background:rgba(250,56,153,.15)}
+@keyframes vzpulse{50%{opacity:.35}}
+@media (prefers-reduced-motion: reduce){.vz-tdot{animation:none}}
+.vz-snaprow{gap:4px 10px}
+.vz-chk{display:inline-flex!important;align-items:center;gap:4px;min-width:0!important;cursor:pointer;color:var(--sc,var(--vz-dim))!important}
+.vz-chk input{accent-color:var(--sc,#00e5ff)}
+.vz-gold{color:var(--vz-mute);text-transform:uppercase;letter-spacing:.08em;font-size:9.5px}
+@media(max-width:520px){.vz-toolchip{font-size:11px}}

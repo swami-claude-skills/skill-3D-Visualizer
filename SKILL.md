@@ -59,14 +59,15 @@ The viewer code lives beside this skill's live demo page, **3D Visualizer** (htt
 
 These are what make it Swami's visualizer. Keep them on every page.
 
-- Bars around the stage in this order: **View** (iso 1, top 2, front 3, right 4, fit F | ortho O, auto-rotate R, zoom region Z | **drag: orbit / pan** | **zoom + / zoom −** | **? how to move**, then **maximize X** at the far right), **Display** under it; **Light** (azimuth, elevation, intensity) and **Section cut** under the stage. Side panel on the right (300 px) with collapsible groups that all start collapsed.
-- The **Maximize button flashes** (cyan, 5 pulses) each time the viewer comes into view, so people find it. Maximized, the viewer fills the window; Esc or X leaves.
+- Bars around the stage in this order: **View** (iso 1, top 2, front 3, right 4, fit F | ortho O, auto-rotate R, zoom region Z | **drag: orbit / pan** | **zoom + / zoom −** | **? how to move**, then **panel P** and **maximize X** at the far right), **Display** under it; **Light** (azimuth, elevation, intensity) and **Section cut** under the stage. Bar labels and panel group titles in the group colours (View green, Display yellow, Light orange, Section cut pink, Measure magenta, Export blue, 3D health cyan). Side panel on the right (300 px by default; drag the splitter to resize, P hides it, both remembered) with collapsible groups that all start collapsed and a sticky green **open all** / red **close all**.
+- The **Maximize button flashes** (cyan, 3 pulses, about 5 s) each time the viewer comes into view, so people find it. Maximized, the viewer fills the window; Esc or X leaves.
 - **Visible navigation.** People shouldn't have to guess how to move: keep the drag orbit/pan choice (remembered per browser; Shift-drag does the other, right-drag pans), the zoom buttons (hold to repeat, Shift fine, Option big, + / − keys), the "? how to move" list of every mouse, trackpad, touch and key control, and the hint line at the bottom of the model. Add page-specific moves (dragging items, nudging) with `helpRows`, not a second list.
 - **View cube** top-right with an X/Y/Z triad; click a face or corner dot to swing there, drag it to orbit. Perspective/orthographic badge beside it. Probe readout (X, Y, Z, slope) top-left.
-- **House tooltips** (title, what it does, hot key) on every control. Never use the browser's `title` tooltips.
+- **House tooltips** (title, what it does, hot key) on every control, with the hot key drawn as keycaps (Mac symbols on a Mac) and long text set one sentence per line with the first sentence bold. Never use the browser's `title` tooltips.
+- **Measure snaps** to vertices, edge midpoints and edges of the triangle under the pointer (kinds can be turned off), with a hover marker and a "Measuring · stop ✕" chip over the view.
 - **Hot keys only while the 3D frame has focus**, so they never fight the dashboard's own shortcuts.
 - Colours: cyan `#00e5ff` for active controls, wireframe and zoom box; orange `#fa9938` for measure and box; pink `#fa3899` for section cut outlines; dark radial stage background.
-- It draws only when something changes, keeps the canvas under about 2.6 megapixels, starts only when visible, and rebuilds itself after the browser resets the graphics (logged under 3D health).
+- It draws only when something changes, keeps the canvas under about 2.6 megapixels, starts only when visible, and rebuilds itself after the browser resets the graphics, switching to safe graphics (logged under 3D health, kept across reloads).
 
 ## Testing
 
@@ -75,7 +76,8 @@ Swami checks 3D pages in **Safari** (Comet crashes WebGL on his Mac), so say wha
 - no console errors; `v.renderer` exists; the Maximize button has class `vz-flash` right after the viewer appears;
 - keys 1–4, O, W, X then Escape change the view, wireframe and maximize state;
 - the pan button sets `v.controls.mouseButtons.LEFT` to pan and survives a reload; zoom + / − and the + / − keys change the camera distance (or `camera.zoom` in ortho); `?` opens the list and Esc closes it;
-- the probe shows numbers when the pointer is over the model;
+- the probe shows numbers when the pointer is over the model; with measure on, hovering names the snap kind and two clicks give a distance;
+- `loseContext()` from `WEBGL_lose_context` turns on safe graphics and logs the reset in 3D health;
 - a section cut slider hides part of the model and draws the pink outline;
 - for exports, `v.exportSTL()` returns a non-empty Blob, and the saved file is `<name>.stl.zip` (stub `window.claude.use` in the test to check the downloads path: saved, declined and `null`);
 - look at one screenshot yourself: model framed, nothing washed out, bars not wrapping badly at the page's width.
