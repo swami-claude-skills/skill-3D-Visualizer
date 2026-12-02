@@ -24,10 +24,11 @@ Core port of the room editor's newer work (decided 2026-12-01: core first, then 
   - **Toast** messages over the view, with ×.
   - **Hover name**: the name of the part under the pointer, beside it (module `hoverName`, option `hoverText`).
   - **Graphics paused** cover from the room editor, with a restart 3D view button, and a toast when the view is back.
+  - **Items and Selected tabs** (module `items`, on; asked for by Swami 2026-12-02 so a model can be cleared before importing): each top-level object is an item. Items lists them with an eye to hide or show (hidden items are left out of fit, measure and export) and show all. Click an item in the view or a row to select it (cyan outline, Selected tab opens); Selected shows name (editable), size, centre, extents and triangles, with hide, centre on it, fit to it, delete (click twice, or Delete twice, within 4 s; no undo yet) and deselect (Esc). Option `onSelect(obj, v)`; API `v.items`, `v.selected`, `v.select(obj)`, `v.deleteItem(obj)`, `v.setItemVisible(obj, on)`.
   - **Import tab** (module `importFiles`, on when the three loaders are present): choose or drop an STL, OBJ, GLB or glTF file (on the box or on the 3D view). File units (from the file, else guessed from the size, or picked), up axis (by format, or Y / Z) and replace or add are remembered under `importKey` (`vz.import`). A .gltf with embedded data is repacked as GLB in memory so it opens inside an Artifact. ES-module pages pass `loaders: { STLLoader, OBJLoader, GLTFLoader }`. Nothing is uploaded.
   - The **Export tab always shows**. When the page can't save files (downloads not granted in that view), it says so under the buttons instead of hiding the tab.
   - The panel button reads **hide panel** / **show panel** (key P; the room editor uses S, which is box here).
-  - Left out as room-only: items, Dolby, speaker cones, dimensions, snap step, undo/history (planned edit kit), layouts and versions, cutaway, ceiling, seat view.
+  - Left out as room-only: room item kinds and their settings, Dolby, speaker cones, dimensions, snap step, undo/history (planned edit kit), layouts and versions, cutaway, ceiling, seat view.
 - Pages built on 1.1.x need re-inlining with `scripts/inline.py`. Nothing in the API was removed.
 
 ## 1.1.1 (2026-12-01)

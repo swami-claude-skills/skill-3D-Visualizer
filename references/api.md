@@ -47,7 +47,7 @@ The 3D scene starts the first time the frame is visible, so a viewer inside a co
 
 ## Modules (`modules: { ... }`)
 
-On by default: `views`, `ortho`, `autoRotate`, `maximize`, `zoomRegion`, `nav` (drag: orbit | pan), `zoomButtons` (zoom + / zoom −), `help` ("? how to move" list), `hint` (line under the model), `cube`, `probe`, `shading`, `wireframe`, `solid`, `grid`, `light`, `section`, `measure`, `stats`, `importFiles` (Import tab and dropping a file on the view), `snapshot` (save PNG in the Export tab), `health`, `panelToggle` (hide panel / show panel, P), `hoverName` (name of the part under the pointer).
+On by default: `views`, `ortho`, `autoRotate`, `maximize`, `zoomRegion`, `nav` (drag: orbit | pan), `zoomButtons` (zoom + / zoom −), `help` ("? how to move" list), `hint` (line under the model), `cube`, `probe`, `shading`, `wireframe`, `solid`, `grid`, `light`, `section`, `measure`, `stats`, `items` (Items and Selected tabs, click to select), `importFiles` (Import tab and dropping a file on the view), `snapshot` (save PNG in the Export tab), `health`, `panelToggle` (hide panel / show panel, P), `hoverName` (name of the part under the pointer).
 Off by default: `box`, `exaggerate`, `exportStl`.
 
 ## Viewer object
@@ -67,6 +67,7 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 | `v.group(title, colour, parentBody, tip)` | Without `parentBody`: a new side-panel **tab** (chip in `colour`, else the next tab colour). With another group's body as `parentBody`: a collapsible sub-section row inside it. `tip` is what it holds, written to follow "Title: " (e.g. `'the parts the relief is built from.'`); the tab or row title shows it room-style, and "the Title tab" in any tooltip shows in the tab's colour. Returns its body element. |
 | `v.setMeasure(on)`, `v.snap`, `v.setSnap(kind, on)` | Measure on or off; read or set the snap kinds (`vertex`, `midpoint`, `center`, `edge`, `face`). |
 | `v.measurements`, `v.clearMeasurements()`, `v.setSeeThrough(on)` | Every kept measurement `{ a, b, dist }` (model frame, true scale); clear them; see-through snapping while measuring. |
+| `v.items`, `v.selected`, `v.select(obj)`, `v.deleteItem(obj)`, `v.setItemVisible(obj, on)` | The model's top-level objects and the selection; option `onSelect(obj, v)` hears selection changes. |
 | `v.importFile(file, {units, up, as})` | Opens a `File` as the Import tab does; resolves to the new group or `null`. |
 | `v.snapshot(name)` | Saves the 3D view as `<name>-view.png` (PNG is on the claude.ai downloads allowlist, no zip needed); resolves to the PNG Blob. |
 | `v.toast(text, ms)`, `v.focus(worldPoint)` | A message over the view that fades; slide the orbit centre to a point (what double-clicking the model does). |

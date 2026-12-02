@@ -28,7 +28,7 @@
   const NX = 201, NY = 121, g = new THREE.PlaneGeometry(200, 120, NX - 1, NY - 1), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, 6 + 8 * Math.exp(-((x - 30) ** 2 + y * y) / 900) + 3 * Math.sin(x / 9) * Math.cos(y / 11) * .5 + 1.5); }
   g.translate(100, 60, 0); g.computeVertexNormals();
-  const sign = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd9b98a, roughness: .7, side: THREE.DoubleSide }));
+  const sign = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd9b98a, roughness: .7, side: THREE.DoubleSide })); sign.name = 'Wave relief';
   window.reliefV = VZ.create('#relief', { up: 'z', units: 'mm', modules: { box: true, exaggerate: true, exportStl: true }, boxLabel: 'stock box', fileName: 'relief' });
   reliefV.setObject(sign);
   // a page's own panel tab with sub-sections: v.group(title, colour, parentBody, tip); the tip shows on the tab or sub-section title

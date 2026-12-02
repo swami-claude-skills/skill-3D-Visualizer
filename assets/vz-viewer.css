@@ -243,3 +243,16 @@ body.vz-maxed{overflow:hidden}
 .vz-drop:hover,.vz-drop.over{background:rgba(74,222,128,.12);border-color:#4ade80}
 .vz-drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .vz-stage.vz-dropover{outline:2px dashed #4ade80;outline-offset:-6px}
+/* Items and Selected tabs (the room editor's rows) */
+.vz-ilist{display:flex;flex-direction:column;gap:2px;margin-top:4px}
+.vz-irow{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:5px;border:1px solid transparent;cursor:pointer;font-size:12.5px}
+.vz-irow:hover{background:var(--vz-panel-2);border-color:var(--vz-border)}
+.vz-irow.on{border-color:var(--vz-cyan);background:rgba(0,229,255,.08)}
+.vz-irow.off .vz-iname{color:var(--vz-mute);text-decoration:line-through}
+.vz-iname{color:var(--vz-text);flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vz-isub{color:var(--vz-mute);font-family:var(--vz-mono);font-size:10.5px;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vz-eye{background:none;border:none;color:var(--vz-dim);cursor:pointer;font-size:12px;padding:0 2px;line-height:1;min-width:18px;text-align:center}
+.vz-eye:hover{color:var(--vz-cyan)}
+.vz-row input.vz-text{flex:1;min-width:0;font-family:var(--vz-sans);font-size:12.5px;background:var(--vz-bg);color:var(--vz-text);border:1px solid var(--vz-border);border-radius:6px;padding:4px 7px}
+.vz-btn.vz-danger{color:#fa3899;border-color:rgba(250,56,153,.45)}
+.vz-btn.vz-danger.on{background:#fa3899;color:#0d0d0f}
