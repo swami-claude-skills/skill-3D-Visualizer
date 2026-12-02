@@ -260,3 +260,5 @@ body.vz-maxed{overflow:hidden}
 .vz-row input.vz-text{flex:1;min-width:0;font-family:var(--vz-sans);font-size:12.5px;background:var(--vz-bg);color:var(--vz-text);border:1px solid var(--vz-border);border-radius:6px;padding:4px 7px}
 .vz-btn.vz-danger{color:#fa3899;border-color:rgba(250,56,153,.45)}
 .vz-btn.vz-danger.on{background:#fa3899;color:#0d0d0f}
+/* clicking a control never starts a text selection or a drag (Safari shows a drag cursor for that) */
+.vz-bar,.vz-tabs,.vz-subtools,.vz-btn,.vz-tab,.vz-gh,.vz-bar-lbl,.vz-cap,.vz-irow{-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
