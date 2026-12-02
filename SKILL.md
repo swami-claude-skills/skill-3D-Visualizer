@@ -20,7 +20,7 @@ If the repo can't be reached, the live demo page **3D Visualizer** (https://clau
 | `assets/vz-viewer.js` | The viewer (`VZ.create`). Works with three.js r128 (global `THREE`) and with modern ES-module three (tested on r170). |
 | `assets/vz-viewer.css` | Its look, built on the vibe-dashboard tokens (`--bg #0d0d0f`, `--cyan #00e5ff`, JetBrains Mono + DM Sans). |
 | `assets/vendor/three-r128.min.js`, `OrbitControls-r128.js` | MIT three.js r128, the same build the relief page inlines, for single-file pages. |
-| `assets/vendor/STLLoader-r128.js`, `OBJLoader-r128.js`, `GLTFLoader-r128.js` | three r128 loaders, for pages where people open their own model files. |
+| `assets/vendor/*Loader-r128.js`, `fflate-r128.min.js`, `NURBS*-r128.js` | three r128 readers for STL, OBJ, glTF, FBX, 3MF, PLY and DAE (with fflate and NURBS curves), for pages where people open their own model files. STEP and IGES use OpenCascade (occt-import-js 0.0.23, 7.7 MB), loaded the first time from `vendor/` next to the page, else the jsDelivr CDN. |
 | `assets/demo.html` | Two working viewers: a Z-up relief in mm and a Y-up room with no side panel. Start from it. |
 | `scripts/inline.py` | Inlines CSS + three + the viewer into a page at a `<!-- VZ:INLINE -->` marker, so the page stays one self-contained file. |
 | `CHANGELOG.md` | What changed in each viewer VERSION, newest first. Read it when a page needs re-inlining. |
@@ -45,7 +45,7 @@ If the repo can't be reached, the live demo page **3D Visualizer** (https://clau
    ```
    Fill the table with `document.getElementById('mvKeys').innerHTML = VZ.controlsTable(modules)` in a script that runs before the dashboard's search script, so search indexes it. Give the `viewer` category its colour from the vibe-dashboard palette like any other category.
 3. **Load the code.**
-   - Classic single-file page: put `<!-- VZ:INLINE -->` in `<head>` and run `python3 scripts/inline.py page.html` (add `--loaders stl,obj,gltf` when the page opens model files). Re-run it whenever the skill's viewer changes; it replaces the block between the markers.
+   - Classic single-file page: put `<!-- VZ:INLINE -->` in `<head>` and run `python3 scripts/inline.py page.html` (add `--loaders stl,obj,gltf,fbx,3mf,ply,dae` when the page opens model files; publish `occt-import-js.js` and `.wasm` under `vendor/` beside the page for STEP and IGES). Re-run it whenever the skill's viewer changes; it replaces the block between the markers.
    - Page that bundles its own three (ES modules, like the room editor): `python3 scripts/inline.py page.html --no-three`, then pass `{ THREE, OrbitControls }` to `VZ.create`.
 4. **Create it and load a model.**
    ```js

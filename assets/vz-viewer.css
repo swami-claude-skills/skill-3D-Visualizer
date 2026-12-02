@@ -288,3 +288,10 @@ input.vz-color::-webkit-color-swatch-wrapper{padding:2px}
 input.vz-color::-webkit-color-swatch{border:none;border-radius:3px}
 input.vz-color::-moz-color-swatch{border:none;border-radius:3px}
 .vz-toast .vz-toasta{margin:0 0 0 8px;display:inline-block;color:var(--vz-cyan);border-color:var(--vz-cyan)}   /* the action in a message, e.g. unlock */
+/* the room editor's SketchUp guide in the Import tab */
+.vz-guide{margin:8px 0;padding:10px 12px;border:1px solid var(--vz-cyan);border-radius:8px;background:rgba(0,229,255,.06);font-size:12px;line-height:1.5;color:var(--vz-text)}
+.vz-guide[hidden]{display:none}
+.vz-guide b:first-child{display:block;margin-bottom:4px}
+.vz-guide span{display:block;color:var(--vz-dim)}
+.vz-guide ol{margin:6px 0 8px;padding-left:18px}
+.vz-guide li{margin:3px 0}

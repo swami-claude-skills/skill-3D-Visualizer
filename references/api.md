@@ -38,7 +38,9 @@ The 3D scene starts the first time the frame is visible, so a viewer inside a co
 | `autoSafe` | `true` | Switch to safe graphics by itself after the browser resets the 3D graphics. |
 | `tabKey` | `'vz.tab'` | localStorage key for the open side-panel tab. |
 | `homeKey` | `'vz.home'` | localStorage key for the view cube's Home direction. |
-| `loaders` | the global `THREE.STLLoader`, `OBJLoader`, `GLTFLoader` | Loader classes for the Import tab, for ES-module pages: `{ STLLoader, OBJLoader, GLTFLoader }`. Formats without a loader are left out. |
+| `loaders` | the global `THREE.STLLoader`, `OBJLoader`, `GLTFLoader`, `FBXLoader`, `ThreeMFLoader`, `PLYLoader`, `ColladaLoader` | Reader classes for the Import tab, for ES-module pages: `{ STLLoader, OBJLoader, GLTFLoader, FBXLoader, ThreeMFLoader, PLYLoader, ColladaLoader }`. Formats without a reader are left out of the list. |
+| `fflate` | the global `fflate` | Unzips 3MF files (to read their units) and compressed FBX; pass the fflate module on ES-module pages. |
+| `occt`, `occtBase` | `true`, `vendor/` next to the page | STEP and IGES through OpenCascade (occt-import-js 0.0.23, 7.7 MB, loaded the first time); `occt: false` leaves them out. The reader is fetched from `occtBase`, else the jsDelivr CDN. |
 | `importKey`, `onImport(group, info, v)` | `'vz.import'` | localStorage key for the import choices; hook called after a file opens. |
 | `xrayKey` | `'vz.xray'` | localStorage key for see-through measuring (V). |
 | `wireColor`, `wireColorKey` | `'#00e5ff'`, `'vz.wireColor'` | Wireframe line colour, and the localStorage key that remembers the colour picked in the swatch. |

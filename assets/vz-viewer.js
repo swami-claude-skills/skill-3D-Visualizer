@@ -80,8 +80,8 @@
     'saved state': ['Saved state', 'Brings back each item\'s own show/hide setting from just before the last show all or hide all. Undo puts it back.', '', 'Items'],
     deselect: ['Deselect', 'Clears the selection.', 'Esc', 'Items'],
     'open a model': ['Open a model', 'Opens a 3D model file from your computer: click to choose one, or drop it on this box or on the 3D view. The file stays on your computer; nothing is uploaded.', '', 'Import'],
-    'file units': ['File units', 'The units the file was drawn in. glTF files are in metres; for STL and OBJ the size decides unless you pick.', '', 'Import'],
-    'up axis': ['Up axis', 'Which axis points up in the file. CAD and 3D-printing files (STL) are usually Z up; glTF and OBJ are Y up.', '', 'Import'],
+    'file units': ['File units', 'The units the file was drawn in. STEP, IGES, 3MF and DAE files carry their units and glTF is in metres; for OBJ, STL, FBX and PLY the size decides unless you pick.', '', 'Import'],
+    'up axis': ['Up axis', 'Which axis points up in the file. By format reads STL, 3MF, PLY, STEP and IGES as Z up (CAD, 3D printing) and glTF, OBJ, FBX as Y up; a DAE file says itself.', '', 'Import'],
     'open as': ['Open as', 'Replace the model in the view, or add the file beside what is already there.', '', 'Import'],
     snapshot: ['Save PNG', 'Saves the 3D view as it looks now (without the view cube and labels) as a PNG picture.', '', 'Export'],
     'cap view': ['', 'View: camera views and controls for the 3D view.', '', 'View'],
@@ -1209,31 +1209,76 @@
         '<br>from <b>' + B.min.map(v => fmt(v, 1)).join(', ') + '</b> to <b>' + B.max.map(v => fmt(v, 1)).join(', ') + '</b>' +
         '<br>meshes <b>' + meshes().length + '</b> · triangles <b>' + Math.round(tris).toLocaleString() + '</b> · vertices <b>' + verts.toLocaleString() + '</b>';
     }
-    /* ---------- import (from the room editor's Import / Export tab): STL, OBJ, glTF/GLB with the inlined three loaders ---------- */
-    const LD = Object.assign({ STLLoader: THREE.STLLoader, OBJLoader: THREE.OBJLoader, GLTFLoader: THREE.GLTFLoader }, opt.loaders || {});
-    const IMP = [['stl', 'STLLoader'], ['obj', 'OBJLoader'], ['glb', 'GLTFLoader'], ['gltf', 'GLTFLoader']].filter(x => LD[x[1]]).map(x => x[0]);
-    const UF = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 }, Z_UP = new Set(['stl']);
+    /* ---------- import (from the room editor's Import / Export tab and its models.js / occt.js) ----------
+       glTF/GLB, OBJ, FBX, STL, 3MF, PLY, DAE with three's readers (inlined, or passed in opt.loaders), and STEP / IGES with
+       OpenCascade (occt-import-js, 7.7 MB, loaded the first time one is opened). SketchUp (.skp) gets a guide to export it first. */
+    const LD = Object.assign({}, ...['STLLoader', 'OBJLoader', 'GLTFLoader', 'FBXLoader', 'ThreeMFLoader', 'PLYLoader', 'ColladaLoader'].map(k => THREE[k] ? { [k]: THREE[k] } : {}), opt.loaders || {});
+    const FFL = opt.fflate || global.fflate || null;   // unzips 3MF (and compressed FBX); r128's libs/fflate.min.js or the fflate module
+    const CAD_EXT = new Set(['step', 'stp', 'iges', 'igs']), OCCT_ON = opt.occt !== false && M.importFiles;
+    const IMP = [['glb', 'GLTFLoader'], ['gltf', 'GLTFLoader'], ['obj', 'OBJLoader'], ['fbx', 'FBXLoader'], ['stl', 'STLLoader'], ['3mf', 'ThreeMFLoader'], ['ply', 'PLYLoader'], ['dae', 'ColladaLoader']]
+      .filter(x => LD[x[1]]).map(x => x[0]).concat(OCCT_ON ? ['step', 'stp', 'iges', 'igs'] : [], ['skp']);
+    // Files whose usual up axis is Z (CAD, 3D printing). glTF, OBJ, FBX, DAE are Y up (a DAE file says which way is up and its reader turns it).
+    const UF = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 }, Z_UP = new Set(['stl', '3mf', 'ply', 'step', 'stp', 'iges', 'igs']);
     const IKEY = opt.importKey || 'vz.import';
     const impO = Object.assign({ units: 'auto', up: 'auto', as: 'replace' }, (() => { try { return JSON.parse(localStorage.getItem(IKEY)) || {}; } catch (e) { return {}; } })());
-    let impStat = null, importing = false;
+    let impStat = null, importing = false, skpBox = null;
     function guessUnits(obj) {   // the units that make the model a plausible size, 3 in to 50 ft
       const s = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3()), D = Math.max(s.x, s.y, s.z) || 1;
       for (const u of ['mm', 'cm', 'in', 'm', 'ft']) { const v = D * UF[u] / 25.4; if (v >= 3 && v <= 600) return u; } return 'mm'; }
-    async function parseFile(file) {
-      const ext = file.name.split('.').pop().toLowerCase();
+    const isSKP = buf => { const b = new Uint8Array(buf, 0, Math.min(64, buf.byteLength)); let t = ''; for (let i = 0; i < b.length; i++) if (b[i] >= 32 && b[i] < 127) t += String.fromCharCode(b[i]); return b[0] === 0xff && b[1] === 0xfe && /SketchUp/i.test(t); };
+    // STEP / IGES: OpenCascade compiled to WebAssembly (occt-import-js, LGPL), from opt.occtBase (a folder next to the page) or the CDN
+    const OCCT_VERSION = '0.0.23'; let occtP = null;
+    const loadScript = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = () => res(); s.onerror = () => { s.remove(); rej(new Error('could not load ' + src)); }; document.head.appendChild(s); });
+    function loadOCCT(onStatus) { if (occtP) return occtP;
+      occtP = (async () => { let lastErr; const dirs = (opt.occtBase ? [opt.occtBase.replace(/\/?$/, '/')] : (() => { try { const b = new URL('vendor/', document.baseURI); return /^https?:$/.test(b.protocol) ? [b.href] : []; } catch (e) { return []; } })()).concat(['https://cdn.jsdelivr.net/npm/occt-import-js@' + OCCT_VERSION + '/dist/']);
+        for (const dir of dirs) { try {
+          if (typeof global.occtimportjs !== 'function') { onStatus('Loading the STEP reader (7.7 MB, first time only)…'); await loadScript(dir + 'occt-import-js.js'); }
+          if (typeof global.occtimportjs !== 'function') throw new Error('STEP reader did not start');
+          return await global.occtimportjs({ locateFile: f => dir + f }); } catch (e) { lastErr = e; try { delete global.occtimportjs; } catch (_) { global.occtimportjs = undefined; } } }
+        occtP = null; throw new Error('the STEP reader could not be loaded (' + (lastErr && lastErr.message) + '). Check the connection, or convert the file to glTF, OBJ or 3MF first'); })();
+      return occtP; }
+    async function parseCAD(buf, ext, onStatus) { const occt = await loadOCCT(onStatus); onStatus('Reading the ' + ext.toUpperCase() + ' file (large assemblies take a while)…'); await new Promise(r => setTimeout(r, 30));
+      const params = { linearUnit: 'inch', linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.001, angularDeflection: 0.5 }, bytes = new Uint8Array(buf);
+      const res = ext === 'iges' || ext === 'igs' ? occt.ReadIgesFile(bytes, params) : occt.ReadStepFile(bytes, params); if (!res || !res.success) throw new Error('this ' + ext.toUpperCase() + ' file could not be read');
+      const mats = new Map(), mat = c => { const k = c ? c.map(v => v.toFixed(3)).join(',') : 'none'; if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color: c ? new THREE.Color(c[0], c[1], c[2]) : new THREE.Color('#9aa0aa'), roughness: .6, metalness: .1 })); return mats.get(k); };
+      const meshes = res.meshes.map(m => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(m.attributes.position.array, 3));
+        if (m.attributes.normal) g.setAttribute('normal', new THREE.Float32BufferAttribute(m.attributes.normal.array, 3)); g.setIndex(m.index.array); if (!m.attributes.normal) g.computeVertexNormals();
+        let material = mat(m.color); const faces = m.brep_faces || [];
+        if (faces.some(f => f.color)) { const list = [], at = new Map(); faces.forEach(f => { const mm = mat(f.color || m.color); let i = at.get(mm); if (i == null) { i = list.length; at.set(mm, i); list.push(mm); } g.addGroup(f.first * 3, (f.last - f.first + 1) * 3, i); }); material = list; }
+        const mesh = new THREE.Mesh(g, material); mesh.name = m.name || ''; return mesh; });
+      const build = node => { const grp = new THREE.Group(); grp.name = node.name || ''; (node.meshes || []).forEach(i => grp.add(meshes[i].parent ? meshes[i].clone() : meshes[i])); (node.children || []).forEach(c => grp.add(build(c))); return grp; };
+      return res.root ? build(res.root) : (() => { const g = new THREE.Group(); meshes.forEach(m => g.add(m)); return g; })(); }
+    class SkpError extends Error { constructor() { super('SketchUp (.skp) files need one quick step first: see the Import tab'); this.code = 'skp'; } }
+    async function parseFile(file, onStatus) {
+      const ext = file.name.split('.').pop().toLowerCase(); onStatus = onStatus || (() => {});
       if (!IMP.includes(ext)) throw new Error('.' + ext + ' files can\'t be opened here (this page opens ' + IMP.map(e => '.' + e).join(', ') + ')');
-      const buf = await file.arrayBuffer(), text = () => new TextDecoder().decode(buf), grey = () => new THREE.MeshStandardMaterial({ color: 0x9aa0aa, roughness: .8 });
-      if (ext === 'stl') { const g = new LD.STLLoader().parse(buf); g.computeVertexNormals(); return { obj: new THREE.Mesh(g, grey()), ext }; }
-      if (ext === 'obj') { const o = new LD.OBJLoader().parse(text()); o.traverse(n => { if (n.isMesh) n.material = grey(); }); return { obj: o, ext }; }
-      const src = ext === 'glb' ? buf : (gltfToGLB(text()) || text());
-      const obj = await new Promise((res, rej) => new LD.GLTFLoader().parse(src, '', g => res(g.scene), e => rej(new Error('the glTF file could not be read' + (ext === 'gltf' ? '; a .gltf that points to separate .bin or image files needs to be saved as one .glb' : '')))));
-      return { obj, ext, units: 'm' };
+      if (ext === 'skp') throw new SkpError();
+      const buf = await file.arrayBuffer(); if (isSKP(buf)) throw new SkpError();
+      const text = () => new TextDecoder().decode(buf), grey = () => new THREE.MeshStandardMaterial({ color: 0x9aa0aa, roughness: .8 });
+      switch (ext) {
+        case 'glb': case 'gltf': { const src = ext === 'glb' ? buf : (gltfToGLB(text()) || text());
+          const obj = await new Promise((res, rej) => new LD.GLTFLoader().parse(src, '', g => res(g.scene), e => rej(new Error('the glTF file could not be read' + (ext === 'gltf' ? '; a .gltf that points to separate .bin or image files needs to be saved as one .glb' : '')))));
+          return { obj, ext, units: 'm' }; }
+        case 'obj': { const o = new LD.OBJLoader().parse(text()); o.traverse(n => { if (n.isMesh) n.material = grey(); }); return { obj: o, ext }; }
+        case 'stl': { const g = new LD.STLLoader().parse(buf); g.computeVertexNormals(); return { obj: new THREE.Mesh(g, grey()), ext }; }
+        case 'ply': { const g = new LD.PLYLoader().parse(buf); g.computeVertexNormals(); return { obj: new THREE.Mesh(g, g.hasAttribute('color') ? new THREE.MeshStandardMaterial({ vertexColors: true }) : grey()), ext }; }
+        case 'fbx': return { obj: new LD.FBXLoader().parse(buf, ''), ext };
+        case '3mf': { const obj = new LD.ThreeMFLoader().parse(buf); let units;   // the reader ignores the file's unit; read it ourselves
+          try { const z = FFL.unzipSync(new Uint8Array(buf)), k = Object.keys(z).find(n => /\.model$/i.test(n)), t = new TextDecoder().decode(z[k] || new Uint8Array()), m = /<model[^>]*\sunit="(\w+)"/.exec(t);
+            units = { millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in', foot: 'ft', micron: null }[m ? m[1] : 'millimeter'] || 'mm'; } catch (e) { units = 'mm'; }
+          return { obj, ext, units, upZ: true }; }
+        case 'dae': return { obj: new LD.ColladaLoader().parse(text(), '').scene, ext, units: 'm', upZ: false };   // the reader applies the file's unit (to metres) and turns Z-up files
+        default: return { obj: await parseCAD(buf, ext, onStatus), ext, units: 'in', upZ: true };   // STEP, IGES
+      }
     }
+    // SketchUp's own format is closed and no reader for it runs dependably in a browser: the room editor's guide
+    function skpGuide() { if (!skpBox) { toast('SketchUp files need one quick step first: see the Import tab.'); return; } skpBox.hidden = false;
+      if (opt.panel !== false && !host.classList.contains('vz-hidepanel')) selectTab(skpBox._grp, true); toast('SketchUp files need one quick step first: see the Import tab.'); }
     async function importFile(file, o2) {
       o2 = Object.assign({}, impO, o2 || {}); if (importing) { toast('Still reading the last file…'); return null; } importing = true;
       if (impStat) impStat.textContent = 'Reading ' + file.name + '…';
       try {
-        const res = await parseFile(file), upZ = o2.up === 'auto' ? Z_UP.has(res.ext) : o2.up === 'z';
+        const res = await parseFile(file, t => { if (impStat) impStat.textContent = t; }), upZ = o2.up === 'auto' ? (res.upZ != null ? res.upZ : Z_UP.has(res.ext)) : o2.up === 'z';
         const u = res.units && o2.units === 'auto' ? res.units : o2.units === 'auto' ? guessUnits(res.obj) : o2.units;
         const wrap = new THREE.Group(), inner = new THREE.Group(); inner.add(res.obj); wrap.add(inner); wrap.name = file.name.replace(/\.[^.]+$/, '');
         inner.scale.setScalar(UF[UNITS] ? UF[u] / UF[UNITS] : 1);   // file units -> this viewer's units
@@ -1243,7 +1288,7 @@
         record('open ' + file.name, () => { root.remove(wrap); replaced.forEach(x => root.add(x)); }, () => { replaced.forEach(x => root.remove(x)); root.add(wrap); });
         const msg = 'Opened ' + file.name + ' (' + u + ', ' + (upZ ? 'Z' : 'Y') + ' up): ' + fmt(B.s[0], 1) + ' × ' + fmt(B.s[1], 1) + ' × ' + fmt(B.s[2], 1) + U + '.';
         if (impStat) impStat.textContent = msg; toast(msg); act('opened ' + file.name); if (opt.onImport) opt.onImport(wrap, { file, units: u, upZ }, api); return wrap;
-      } catch (e) { console.warn('VZ import failed', e); const m = 'Could not open ' + file.name + ': ' + (e && e.message || e) + '.'; if (impStat) impStat.innerHTML = '<span class="vz-warn">' + esc(m) + '</span>'; toast(m); return null; }
+      } catch (e) { if (e && e.code === 'skp') { if (impStat) impStat.textContent = ''; skpGuide(); return null; } console.warn('VZ import failed', e); const m = 'Could not open ' + file.name + ': ' + (e && e.message || e) + '.'; if (impStat) impStat.innerHTML = '<span class="vz-warn">' + esc(m) + '</span>'; toast(m); return null; }
       finally { importing = false; }
     }
     if (M.importFiles && IMP.length) {
@@ -1252,18 +1297,27 @@
       stage.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); stage.classList.add('vz-dropover'); } });
       stage.addEventListener('dragleave', e => { if (!stage.contains(e.relatedTarget)) stage.classList.remove('vz-dropover'); });
       stage.addEventListener('drop', e => { stage.classList.remove('vz-dropover'); const f = e.dataTransfer && e.dataTransfer.files[0]; if (!f) return; e.preventDefault(); importFile(f); });
-      if (opt.panel !== false) { const g = grp('Import', '#4ade80', null, 'open a 3D model file from your computer (' + IMP.map(e => e.toUpperCase()).join(', ') + ') by choosing it or dropping it on the 3D view. Nothing is uploaded.');
+      if (opt.panel !== false) { const g = grp('Import', '#4ade80', null, 'open a 3D model file from your computer by choosing it or dropping it on the 3D view. Nothing is uploaded.');
+        const has = e => IMP.includes(e), mesh = [['glb', 'glTF/GLB'], ['obj', 'OBJ'], ['fbx', 'FBX'], ['stl', 'STL'], ['3mf', '3MF'], ['ply', 'PLY'], ['dae', 'DAE']].filter(x => has(x[0])).map(x => x[1]);
+        const list = a => a.length > 1 ? a.slice(0, -1).join(', ') + (a.length > 2 ? ',' : '') + ' and ' + a[a.length - 1] : a[0] || '';
+        g.append(el('div', 'vz-note', 'Opens <b>' + mesh.join(', ') + '</b>' + (OCCT_ON ? ', and CAD files: <span class="vz-rt-chip">STEP</span> and <span class="vz-rt-chip">IGES</span> (read by OpenCascade, a <b>7.7</b> MB reader loaded the first time)' : '') + '. <span class="vz-rt-chip">SketchUp (.skp)</span> needs a quick export first. The file stays on your computer; nothing is uploaded.'));
+        skpBox = el('div', 'vz-guide'); skpBox.hidden = true; skpBox._grp = g._grp; skpBox.innerHTML = '<b>SketchUp (.skp) files: one quick step first</b><span>SketchUp\'s own format is closed and no reader for it runs dependably in a browser, so save the model in an open format, then open that file here:</span>' +
+          '<ol><li><b>SketchUp desktop (Pro, or Make 2017):</b> File ▸ Export ▸ 3D Model ▸ <b>COLLADA (.dae)</b>. Keep "Export texture maps" on. glTF works too, from SketchUp 2025 on or with a glTF exporter extension.</li>' +
+          '<li><b>3D Warehouse:</b> on the model\'s page, Download ▸ <b>Collada file</b> (or glTF when it is offered) instead of the SketchUp version.</li><li><b>SketchUp for Web:</b> Download ▸ <b>STL</b> (shapes only, no colors), or open it in SketchUp desktop and export COLLADA.</li></ol>';
+        const ok = btn(skpBox, 'got it', '', () => { skpBox.hidden = true; }); ok.classList.add('vz-primary'); g.append(skpBox);
         const drop = el('label', 'vz-drop'), inp = el('input'); inp.type = 'file'; inp.accept = acc; drop.append(inp, el('span', '', 'Choose a file or drop it here')); attachTip(drop, 'open a model'); g.append(drop);
         inp.addEventListener('change', () => { if (inp.files[0]) importFile(inp.files[0]); inp.value = ''; });
         ['dragover', 'dragenter'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
         drop.addEventListener('dragleave', () => drop.classList.remove('over'));
         drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) importFile(f); });
-        impStat = el('div', 'vz-note', 'Opens ' + IMP.map(e => e.toUpperCase()).join(', ') + ' files. glTF files carry their units; for STL and OBJ the units are guessed from the size unless you pick them below.'); g.append(impStat);
+        impStat = el('div', 'vz-note', ''); g.append(impStat);
         const so = grp('Units, up axis and open as', null, g, 'how the next file is read: its units, which axis is up, and whether it replaces the model. The defaults suit most files. Saved in this browser.');
         const save = () => { try { localStorage.setItem(IKEY, JSON.stringify(impO)); } catch (e) {} };
-        select(so, 'file units', [['auto', 'from the file, else guess'], ['mm', 'mm'], ['cm', 'cm'], ['m', 'm'], ['in', 'inches'], ['ft', 'feet']], impO.units, v => { impO.units = v; save(); });
-        select(so, 'up axis', [['auto', 'by format (Z for STL)'], ['y', 'Y up (glTF, OBJ)'], ['z', 'Z up (CAD, 3D printing)']], impO.up, v => { impO.up = v; save(); });
-        select(so, 'open as', [['replace', 'replace the model'], ['add', 'add to the view']], impO.as, v => { impO.as = v; save(); }); }
+        select(so, 'file units', [['auto', 'From the file, else guess'], ['mm', 'mm'], ['cm', 'cm'], ['m', 'm'], ['in', 'inches'], ['ft', 'feet']], impO.units, v => { impO.units = v; save(); });
+        select(so, 'up axis', [['auto', 'By format (Z for STL, 3MF, STEP)'], ['y', 'Y up (glTF, OBJ, most)'], ['z', 'Z up (CAD, 3D printing)']], impO.up, v => { impO.up = v; save(); });
+        select(so, 'open as', [['replace', 'replace the model'], ['add', 'add to the view']], impO.as, v => { impO.as = v; save(); });
+        so.append(el('div', 'vz-note', 'Sizes come from the file. STEP, IGES, 3MF and DAE files carry their units; for OBJ, STL, FBX, PLY and glTF the units are guessed from the size unless you pick them. A model that lands too big or too small can be opened again with other units, or sized in the Selected tab.'));
+        so.append(el('div', 'vz-note', '<b>Up axis:</b> on <b>By format</b>, STL, 3MF, PLY, STEP and IGES files are read <b>Z up</b> (CAD and 3D printing draw Z up); glTF, OBJ and FBX are read <b>Y up</b>, and a DAE file says which way is up itself. Pick Y up or Z up when a model opens lying on its side. The message after opening says which was used.')); }
     }
 
     if (opt.panel !== false && (M.exportStl || M.snapshot)) { const g = grp('Export', '#f472b6', null, M.exportStl ? 'save the visible model as an STL file at true scale' + (M.snapshot ? ', or the 3D view as a PNG picture.' : '.') : 'save the 3D view as a PNG picture.'); const r = row(g);
