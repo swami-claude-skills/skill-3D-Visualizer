@@ -310,7 +310,8 @@
     /* ---------- three.js state ---------- */
     let renderer = null, scene, root, helpers, persp, ortho, cam, controls, hemi, key, grid, axes, boxHelper = null, cutLines = null;
     let started = false, failed = false, onScreen = true, dirtyFrames = 4, tw = null, drawnOnce = false;
-    let autoRot = false, wireOn = false, wireAll = false, solidOn = true, flat = false, gridOn = true, boxOn = !!opt.boxOn, EX = 1, mode = 'model';
+    let wireCol = (() => { try { return localStorage.getItem(opt.wireColorKey || 'vz.wireColor'); } catch (e) { return null; } })() || opt.wireColor || '#00e5ff';
+    let autoRot = false, wireOn = false, wireAll = 'auto', solidOn = true, flat = false, gridOn = true, boxOn = !!opt.boxOn, EX = 1, mode = 'model';
     let B = { min: [0, 0, 0], max: [1, 1, 1], c: [.5, .5, .5], s: [1, 1, 1], r: 1 };   // bounds, model frame, true scale
     const PX_BUDGET = 2.6e6, MOVE_PX = 5;
     const dirty = (n = 3) => { dirtyFrames = Math.max(dirtyFrames, n); };
@@ -385,6 +386,8 @@
         o.material = ov || o.userData.vzOrig;
         (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (!m) return;
           if ('flatShading' in m && m.flatShading !== flat) { m.flatShading = flat; m.needsUpdate = true; }
+          // while the wireframe shows, push the surface back a hair so its lines aren't half hidden in it
+          if (m.polygonOffset !== !!wireOn) { m.polygonOffset = !!wireOn; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 1; m.needsUpdate = true; }
           m.visible = solidOn; m.clippingPlanes = planes.length ? planes : null; m.clipShadows = true; });
       });
       if (wireGroup) wireGroup.forEach(l => { l.material.opacity = solidOn ? .35 : .75; l.material.clippingPlanes = planes.length ? planes : null; });
@@ -393,11 +396,16 @@
     let wireGroup = null;
     function buildWire() {
       if (wireGroup) wireGroup.forEach(l => { if (l.parent) l.parent.remove(l); l.geometry.dispose(); l.material.dispose(); }); wireGroup = null;
-      if (!wireOn) { dirty(2); return; }
+      if (!wireOn) { applyMaterials(); dirty(2); return; }
       wireGroup = [];
       meshes().forEach(o => { if (!o.geometry || o.isInstancedMesh) return;
-        const g = wireAll ? new THREE.WireframeGeometry(o.geometry) : new THREE.EdgesGeometry(o.geometry, 20);
-        const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: solidOn ? .35 : .75 }));
+        // auto: feature edges, unless the shape is so smooth they'd show little more than the outline (a relief, a scan); then every triangle
+        const tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+        let g = wireAll === true ? null : new THREE.EdgesGeometry(o.geometry, 20), all = wireAll === true;
+        if (g && wireAll === 'auto' && g.attributes.position.count / 2 < tris / 50) { g.dispose(); g = null; all = true; }
+        if (!g) g = new THREE.WireframeGeometry(o.geometry);
+        // feature edges at full strength; every triangle a little see-through over the surface, so the shape still reads
+        const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: wireCol, transparent: all && solidOn, opacity: all && solidOn ? .45 : 1 }));
         l.userData.vzHelper = true; l.renderOrder = 2; o.add(l); wireGroup.push(l); });
       applyMaterials();
     }
@@ -867,8 +875,11 @@
     if (M.shading) { modeSel = select(db, 'shading', (opt.shadingModes || [['model', 'Model colours'], ['clay', 'Clay'], ['normals', 'Normals'], ['xray', 'X-ray']]), 'model', v => setMode(v)); }
     r1 = row(db);
     if (M.wireframe) { wfB = btn(r1, 'wireframe', 'W', () => { wireOn = !wireOn; wfB.classList.toggle('on', wireOn); buildWire(); }); KEYS.w = () => wfB.click();
-      const ws = select(r1, '', [['edges', 'feature edges'], ['all', 'every triangle']], 'edges', v => { wireAll = v === 'all'; if (wireOn) buildWire(); }); attachTip(ws, '', ['Wireframe density', 'Feature edges draws only the creases and outlines; every triangle draws the whole mesh (heavier).', '']); }
-    if (M.solid) { soB = btn(r1, 'solid', 'H', () => { solidOn = !solidOn; soB.classList.toggle('on', solidOn); applyMaterials(); }); soB.classList.add('on'); KEYS.h = () => soB.click();
+      const ws = select(r1, '', [['auto', 'auto'], ['edges', 'feature edges'], ['all', 'every triangle']], 'auto', v => { wireAll = v === 'all' ? true : v === 'auto' ? 'auto' : false; if (wireOn) buildWire(); }); attachTip(ws, '', ['Wireframe density', 'Auto draws feature edges, or every triangle when the shape is so smooth that feature edges would show only its outline. Feature edges draws only the creases and outlines; every triangle draws the whole mesh (heavier).', '']);
+      const wc = el('input', 'vz-color'); wc.type = 'color'; wc.value = wireCol; r1.append(wc);
+      attachTip(wc, '', ['Wireframe colour', 'Pick the colour of the wireframe lines. Remembered in this browser.', '']);
+      wc.addEventListener('input', () => { wireCol = wc.value; if (wireGroup) wireGroup.forEach(l => l.material.color.set(wireCol)); dirty(2); try { localStorage.setItem(opt.wireColorKey || 'vz.wireColor', wireCol); } catch (e) {} act('wireframe colour ' + wireCol); }); }
+    if (M.solid) { soB = btn(r1, 'solid', 'H', () => { solidOn = !solidOn; soB.classList.toggle('on', solidOn); if (wireOn) buildWire(); else applyMaterials(); }); soB.classList.add('on'); KEYS.h = () => soB.click();
       surfSel = select(r1, '', [['smooth', 'smooth'], ['flat', 'flat']], 'smooth', v => { flat = v === 'flat'; applyMaterials(); }); attachTip(surfSel, 'surface'); }
     r1 = row(db);
     if (M.box) { bxB = btn(r1, opt.boxLabel || 'box', 'S', () => { boxOn = !boxOn; bxB.classList.toggle('on', boxOn); buildBox(); }, 'box'); bxB.classList.toggle('on', boxOn); KEYS.s = () => bxB.click();

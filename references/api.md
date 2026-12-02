@@ -41,6 +41,7 @@ The 3D scene starts the first time the frame is visible, so a viewer inside a co
 | `loaders` | the global `THREE.STLLoader`, `OBJLoader`, `GLTFLoader` | Loader classes for the Import tab, for ES-module pages: `{ STLLoader, OBJLoader, GLTFLoader }`. Formats without a loader are left out. |
 | `importKey`, `onImport(group, info, v)` | `'vz.import'` | localStorage key for the import choices; hook called after a file opens. |
 | `xrayKey` | `'vz.xray'` | localStorage key for see-through measuring (V). |
+| `wireColor`, `wireColorKey` | `'#00e5ff'`, `'vz.wireColor'` | Wireframe line colour, and the localStorage key that remembers the colour picked in the swatch. |
 | `hoverText(pick, v)` | the part's `name` | Text shown beside the pointer for the part under it: a string, `{ title, sub }`, or `null` for nothing. Without it, the nearest named parent of the mesh is shown. |
 | `gfxKey`, `trailKey` | `'vz.gfx'`, `'vz.trail'` | localStorage keys for safe graphics and the reset log kept across reloads. |
 | `object` | none | A model to show right away. |
