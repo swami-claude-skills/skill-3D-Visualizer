@@ -24,6 +24,7 @@ Core port of the room editor's newer work (decided 2026-12-01: core first, then 
   - **Toast** messages over the view, with ×.
   - **Hover name**: the name of the part under the pointer, beside it (module `hoverName`, option `hoverText`).
   - **Graphics paused** cover from the room editor, with a restart 3D view button, and a toast when the view is back.
+  - The **Export tab always shows**. When the page can't save files (downloads not granted in that view), it says so under the buttons instead of hiding the tab.
   - The panel button reads **hide panel** / **show panel** (key P; the room editor uses S, which is box here).
   - Left out as room-only: items, Dolby, speaker cones, dimensions, snap step, undo/history (planned edit kit), layouts and versions, cutaway, ceiling, seat view.
 - Pages built on 1.1.x need re-inlining with `scripts/inline.py`. Nothing in the API was removed.

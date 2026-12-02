@@ -893,8 +893,8 @@
       if (M.exportStl) btn(r, 'export STL', '', () => exportSTL(), 'export').classList.add('vz-primary');
       if (M.snapshot) btn(r, 'save PNG', '', () => snapshot(), 'snapshot');
       exStat = el('div', 'vz-note', (M.exportStl ? 'Binary STL of the visible model, Z-up, at true scale (' + (UNITS || 'model units') + ')' + (opt.zip === false ? '.' : ', saved as a .zip.') + ' ' : '') + (M.snapshot ? 'PNG: the 3D view as it looks now.' : '')); g.append(exStat);
-      // inside a claude.ai Artifact with no save hook: hide the group when the downloads capability is not granted
-      if (!opt.save && global.claude && typeof global.claude.use === 'function') global.claude.use('downloads').then(d => { if (!d) hideGroup(g, true); }).catch(() => {}); }
+      // inside a claude.ai Artifact with no save hook: the tab stays, with a note when the downloads capability is not granted
+      if (!opt.save && global.claude && typeof global.claude.use === 'function') global.claude.use('downloads').then(d => { if (!d && exStat) exStat.innerHTML += '<br><span class="vz-warn">Saving files is not available in this view of the page, so the buttons will say so. Open the page on claude.ai in a browser to save.</span>'; }).catch(() => {}); }
     if (opt.panel !== false && M.health) { const g = grp('3D health', '#93c5fd', null, 'the graphics card, canvas size and mesh memory, safe graphics, and a log of graphics resets with what happened just before each.'); hStat = el('div', 'vz-stats'); g.append(hStat);
       const hr = row(g); safeB = btn(hr, 'safe graphics', '', () => { setSafe(!safeGfx, 'by hand'); restart(); health(); }); safeB.classList.toggle('on', safeGfx);
       g.append(el('div', 'vz-note', 'The browser can take the 3D graphics away at any time (low graphics memory, too many 3D tabs, a graphics switch or driver reset). The viewer then rebuilds itself and logs what happened just before.'));
