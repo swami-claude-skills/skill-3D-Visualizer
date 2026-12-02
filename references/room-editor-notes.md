@@ -8,7 +8,7 @@ The room editor (https://claude.ai/artifact/DkUakGfjRpCL1KnEbfPCxW, sources in t
 | Up axis | Z-up | Y-up (`up: 'y'`) |
 | Internal units | millimetres | inches, shown as feet-inches, in, mm, cm or m (`units.js`, `fmtLen`). Use `units: ''` and `formatLength: v => fmtLen(v, display)` |
 | Class prefix | `vz-` (relief page itself uses `mv-`) | `rk-` (`rk-bar2`, `rk-bar3`, `rk-maxbtn`, `rk-zoombox`, `rk-sl`, `rk-sub`) |
-| Maximize | `.vz.max`, z-index 2000, flashes 5 times on view | `.rk-editor.max`, z-index 9000, `rk-flash` pulses 3 times |
+| Maximize | `.vz.max`, z-index 2000, flashes 3 times on view (since 1.2.0) | `.rk-editor.max`, z-index 9000, `rk-flash` pulses 3 times |
 | Side panel | 300 px, collapsible groups | 360 px tabbed panel (`rk-tabs`) with editing forms and collapsible subsections (`rk-sub`) |
 | Labels | none | CSS2DRenderer labels (dimensions, walls, speakers) |
 | Plan view | `top` view + `ortho` | ortho camera set from above with `up = (0,0,-1)` |
@@ -23,6 +23,6 @@ The room editor (https://claude.ai/artifact/DkUakGfjRpCL1KnEbfPCxW, sources in t
 It doesn't have to: its own port already gives it the look and controls. The module is worth adopting later only to keep one viewer in sync across pages (a fix or new control lands everywhere). If that time comes, its editing (drag, snap, labels, tabs) stays its own, and it can either:
 
 1. Create the viewer with `VZ.create(el, { THREE, OrbitControls, up: 'y', units: '', formatLength, panel: false })`, put its room group in `v.root` with `v.setObject(roomGroup, { refit: false })`, call `v.refresh()` after every edit, and add the CSS2D label renderer on top of `v.stage`. Or
-2. Keep its renderer and bring its `rk-` port in line with this module when either changes (same colours, timings and hot keys; decide whether the flash is 3 or 5 pulses).
+2. Keep its renderer and bring its `rk-` port in line with this module when either changes (same colours, timings and hot keys; both flash 3 pulses since 1.2.0). The editor keeps its own port until the kits ship (decided 2026-12-01)..
 
 That choice belongs to the room editor thread.

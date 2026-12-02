@@ -9,7 +9,9 @@ Swami's 3D visualizer is the viewer first built in the **Image to Relief Generat
 
 ## Getting the files
 
-The viewer code lives beside this skill's live demo page, **3D Visualizer** (https://claude.ai/artifact/UByySQtgtxfqAykSDzCQK7), under `skill/`. If the files below aren't next to this SKILL.md, fetch them with the Artifact tool: `action: "read"`, that `url`, and `paths: ["skill/assets/vz-viewer.js", "skill/assets/vz-viewer.css", "skill/assets/vendor/three-r128.min.js", "skill/assets/vendor/OrbitControls-r128.js", "skill/scripts/inline.py", "skill/references/api.md"]` (add the loaders, `demo.html` or the other references when needed). The result says where each file was saved; work from those copies. Swami's project files also keep a copy in `3d-visualizer-skill/`.
+The source of truth is the GitHub repo **swami-claude-skills/skill-3D-Visualizer** (`main`; each release is noted in `CHANGELOG.md`). If the files below aren't next to this SKILL.md, attach the repo and clone it (`git clone --depth 1`), then work from the clone. Change the viewer only through a branch and a pull request there, and bump `VERSION`.
+
+If the repo can't be reached, the live demo page **3D Visualizer** (https://claude.ai/artifact/UByySQtgtxfqAykSDzCQK7) keeps a copy under `skill/`: use the Artifact tool with `action: "read"`, that `url`, and `paths: ["skill/assets/vz-viewer.js", "skill/assets/vz-viewer.css", "skill/assets/vendor/three-r128.min.js", "skill/assets/vendor/OrbitControls-r128.js", "skill/scripts/inline.py", "skill/references/api.md"]`. Check its `VERSION` against the repo's CHANGELOG before relying on it.
 
 ## What's in this skill
 
@@ -18,7 +20,7 @@ The viewer code lives beside this skill's live demo page, **3D Visualizer** (htt
 | `assets/vz-viewer.js` | The viewer (`VZ.create`). Works with three.js r128 (global `THREE`) and with modern ES-module three (tested on r170). |
 | `assets/vz-viewer.css` | Its look, built on the vibe-dashboard tokens (`--bg #0d0d0f`, `--cyan #00e5ff`, JetBrains Mono + DM Sans). |
 | `assets/vendor/three-r128.min.js`, `OrbitControls-r128.js` | MIT three.js r128, the same build the relief page inlines, for single-file pages. |
-| `assets/vendor/STLLoader-r128.js`, `OBJLoader-r128.js`, `GLTFLoader-r128.js` | three r128 loaders, for pages where people open their own model files. |
+| `assets/vendor/*Loader-r128.js`, `fflate-r128.min.js`, `NURBS*-r128.js` | three r128 readers for STL, OBJ, glTF, FBX, 3MF, PLY and DAE (with fflate and NURBS curves), for pages where people open their own model files. STEP and IGES use OpenCascade (occt-import-js 0.0.23, 7.7 MB), loaded the first time from `vendor/` next to the page, else the jsDelivr CDN. |
 | `assets/demo.html` | Two working viewers: a Z-up relief in mm and a Y-up room with no side panel. Start from it. |
 | `scripts/inline.py` | Inlines CSS + three + the viewer into a page at a `<!-- VZ:INLINE -->` marker, so the page stays one self-contained file. |
 | `CHANGELOG.md` | What changed in each viewer VERSION, newest first. Read it when a page needs re-inlining. |
@@ -43,7 +45,7 @@ The viewer code lives beside this skill's live demo page, **3D Visualizer** (htt
    ```
    Fill the table with `document.getElementById('mvKeys').innerHTML = VZ.controlsTable(modules)` in a script that runs before the dashboard's search script, so search indexes it. Give the `viewer` category its colour from the vibe-dashboard palette like any other category.
 3. **Load the code.**
-   - Classic single-file page: put `<!-- VZ:INLINE -->` in `<head>` and run `python3 scripts/inline.py page.html` (add `--loaders stl,obj,gltf` when the page opens model files). Re-run it whenever the skill's viewer changes; it replaces the block between the markers.
+   - Classic single-file page: put `<!-- VZ:INLINE -->` in `<head>` and run `python3 scripts/inline.py page.html` (add `--loaders stl,obj,gltf,fbx,3mf,ply,dae` when the page opens model files; publish `occt-import-js.js` and `.wasm` under `vendor/` beside the page for STEP and IGES). Re-run it whenever the skill's viewer changes; it replaces the block between the markers.
    - Page that bundles its own three (ES modules, like the room editor): `python3 scripts/inline.py page.html --no-three`, then pass `{ THREE, OrbitControls }` to `VZ.create`.
 4. **Create it and load a model.**
    ```js
@@ -53,20 +55,21 @@ The viewer code lives beside this skill's live demo page, **3D Visualizer** (htt
    Use `up: 'z'` for CAD, CNC, relief and STL models and `up: 'y'` for three.js or glTF scenes. For files the person drops in, parse them with the inlined loaders and pass the result to `setObject`, e.g. `new THREE.Mesh(new THREE.STLLoader().parse(arrayBuffer), new THREE.MeshStandardMaterial({ color: 0xd9b98a, roughness: .7 }))`. STL files are Z-up; glTF files are Y-up.
 5. **Add page-specific controls with the hooks**, not by editing `vz-viewer.js`: `v.addButton`, `v.group`, `v.ui.*`, `shadingModes` + `onShading` + `v.setLegend`, `pick`, `formatLength`, `onFrame`. The hooks keep the look and tooltips identical. If a page needs something every viewer should have, change the module in this skill, bump `VERSION`, and say which pages need re-inlining.
 6. **Test it in a real browser** before publishing (step below).
-7. **Publish** following the artifact skills. Artifacts block plain download links, so with `exportStl` on, declare `capabilities: { downloads: true }`. claude.ai downloads accept only allowlisted file types (pdf, png, csv, json, zip and a few others), never `.stl`, `.step`, `.glb`, `.gltf`, `.obj` or `.3mf`, so since v1.1.1 the viewer saves every model inside `<name>.<ext>.zip` (for example `relief.stl.zip`). With no `save` option it already uses `claude.use('downloads')` inside an Artifact, hides the Export group when that is `null`, and shows "Saved", "Save cancelled" or the error code under the button. Only pass your own `save(blob, filename)` when the page needs to route files elsewhere; keep the `.zip` name it is given, and return the promise so failures show. Use `VZ.zip([{ name, data }])` for any other 3D file a page exports (3MF, STEP, GLB, OBJ). Never set `zip: false` in an Artifact. Load the artifact-capabilities skill for the details.
+7. **Publish** following the artifact skills. Artifacts block plain download links, so with `exportStl` on, declare `capabilities: { downloads: true }`. claude.ai downloads accept only allowlisted file types (pdf, png, csv, json, zip and a few others), never `.stl`, `.step`, `.glb`, `.gltf`, `.obj` or `.3mf`, so since v1.1.1 the viewer saves every model inside `<name>.<ext>.zip` (for example `relief.stl.zip`). With no `save` option it already uses `claude.use('downloads')` inside an Artifact, keeps the Export tab with a note when that is `null` (since 1.2.0; it used to hide it), and shows "Saved", "Save cancelled" or the error code under the button. Only pass your own `save(blob, filename)` when the page needs to route files elsewhere; keep the `.zip` name it is given, and return the promise so failures show. Use `VZ.zip([{ name, data }])` for any other 3D file a page exports (3MF, STEP, GLB, OBJ). Never set `zip: false` in an Artifact. Load the artifact-capabilities skill for the details.
 
 ## The look and behaviour to keep
 
 These are what make it Swami's visualizer. Keep them on every page.
 
-- Bars around the stage in this order: **View** (iso 1, top 2, front 3, right 4, fit F | ortho O, auto-rotate R, zoom region Z | **drag: orbit / pan** | **zoom + / zoom −** | **? how to move**, then **maximize X** at the far right), **Display** under it; **Light** (azimuth, elevation, intensity) and **Section cut** under the stage. Side panel on the right (300 px) with collapsible groups that all start collapsed.
-- The **Maximize button flashes** (cyan, 5 pulses) each time the viewer comes into view, so people find it. Maximized, the viewer fills the window; Esc or X leaves.
+- Bars around the stage in this order: **View** (iso 1, top 2, front 3, right 4, back 5, left 6, fit F | ortho O, auto-rotate R, zoom region Z | **drag: orbit / pan** | **zoom + / zoom −** | **? how to move**, then **hide panel P** and **maximize X** at the far right), **Display** under it; **Light** (azimuth, elevation, intensity) and **Section cut** under the stage. Bar labels are the room editor's tinted caps (View blue, Display green, Light yellow, Section cut pink). Side panel on the right in the room editor's style: coloured tabs (Measure, Export, 3D health, then the page's own via `v.group`), sub-sections inside a tab as rows with ▸ and cyan titles that start collapsed, and a sticky green **open all** / red **close all** for the open tab. 300 px by default; drag the splitter to resize, P hides it, both remembered.
+- The **Maximize button flashes** (cyan, 3 pulses, about 5 s) each time the viewer comes into view, so people find it. Maximized, the viewer fills the window; Esc or X leaves.
 - **Visible navigation.** People shouldn't have to guess how to move: keep the drag orbit/pan choice (remembered per browser; Shift-drag does the other, right-drag pans), the zoom buttons (hold to repeat, Shift fine, Option big, + / − keys), the "? how to move" list of every mouse, trackpad, touch and key control, and the hint line at the bottom of the model. Add page-specific moves (dragging items, nudging) with `helpRows`, not a second list.
-- **View cube** top-right with an X/Y/Z triad; click a face or corner dot to swing there, drag it to orbit. Perspective/orthographic badge beside it. Probe readout (X, Y, Z, slope) top-left.
-- **House tooltips** (title, what it does, hot key) on every control. Never use the browser's `title` tooltips.
+- **View cube** top-right (the room editor's shaded 3D cube) with ⌂ Home, ▾ menu and ↶ ↷ turn arrows, the hovered piece's name under it, and an X/Y/Z triad beside it; click a face, edge or corner to swing there, drag it to orbit. Perspective/orthographic badge beside it. Probe readout (X, Y, Z, slope) top-left.
+- **House tooltips** (title, what it does, hot key) on every control, every panel tab and sub-section title ("Name: what it holds", pass `tip` to `v.group`) and every bar label, with the hot key drawn as keycaps (Mac symbols on a Mac) and long text set one sentence per line with the first sentence bold. Never use the browser's `title` tooltips.
+- **Measure snaps** to vertices, edge midpoints, face centers and edges of the triangle under the pointer (kinds can be turned off), with a hover marker, a "Measuring · see-through V · stop ✕" chip over the view, and every measurement kept and listed in the Measure tab. Esc cancels the first point, then stops.
 - **Hot keys only while the 3D frame has focus**, so they never fight the dashboard's own shortcuts.
 - Colours: cyan `#00e5ff` for active controls, wireframe and zoom box; orange `#fa9938` for measure and box; pink `#fa3899` for section cut outlines; dark radial stage background.
-- It draws only when something changes, keeps the canvas under about 2.6 megapixels, starts only when visible, and rebuilds itself after the browser resets the graphics (logged under 3D health).
+- It draws only when something changes, keeps the canvas under about 2.6 megapixels, starts only when visible, and rebuilds itself after the browser resets the graphics, switching to safe graphics (logged under 3D health, kept across reloads).
 
 ## Testing
 
@@ -75,7 +78,8 @@ Swami checks 3D pages in **Safari** (Comet crashes WebGL on his Mac), so say wha
 - no console errors; `v.renderer` exists; the Maximize button has class `vz-flash` right after the viewer appears;
 - keys 1–4, O, W, X then Escape change the view, wireframe and maximize state;
 - the pan button sets `v.controls.mouseButtons.LEFT` to pan and survives a reload; zoom + / − and the + / − keys change the camera distance (or `camera.zoom` in ortho); `?` opens the list and Esc closes it;
-- the probe shows numbers when the pointer is over the model;
+- the probe shows numbers when the pointer is over the model; with measure on, hovering names the snap kind and two clicks give a distance;
+- `loseContext()` from `WEBGL_lose_context` turns on safe graphics and logs the reset in 3D health;
 - a section cut slider hides part of the model and draws the pink outline;
 - for exports, `v.exportSTL()` returns a non-empty Blob, and the saved file is `<name>.stl.zip` (stub `window.claude.use` in the test to check the downloads path: saved, declined and `null`);
 - look at one screenshot yourself: model framed, nothing washed out, bars not wrapping badly at the page's width.
