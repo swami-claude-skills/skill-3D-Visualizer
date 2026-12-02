@@ -38,12 +38,14 @@ The 3D scene starts the first time the frame is visible, so a viewer inside a co
 | `autoSafe` | `true` | Switch to safe graphics by itself after the browser resets the 3D graphics. |
 | `tabKey` | `'vz.tab'` | localStorage key for the open side-panel tab. |
 | `homeKey` | `'vz.home'` | localStorage key for the view cube's Home direction. |
+| `xrayKey` | `'vz.xray'` | localStorage key for see-through measuring (V). |
+| `hoverText(pick, v)` | the part's `name` | Text shown beside the pointer for the part under it: a string, `{ title, sub }`, or `null` for nothing. Without it, the nearest named parent of the mesh is shown. |
 | `gfxKey`, `trailKey` | `'vz.gfx'`, `'vz.trail'` | localStorage keys for safe graphics and the reset log kept across reloads. |
 | `object` | none | A model to show right away. |
 
 ## Modules (`modules: { ... }`)
 
-On by default: `views`, `ortho`, `autoRotate`, `maximize`, `zoomRegion`, `nav` (drag: orbit | pan), `zoomButtons` (zoom + / zoom −), `help` ("? how to move" list), `hint` (line under the model), `cube`, `probe`, `shading`, `wireframe`, `solid`, `grid`, `light`, `section`, `measure`, `stats`, `health`, `panelToggle` (panel button, P).
+On by default: `views`, `ortho`, `autoRotate`, `maximize`, `zoomRegion`, `nav` (drag: orbit | pan), `zoomButtons` (zoom + / zoom −), `help` ("? how to move" list), `hint` (line under the model), `cube`, `probe`, `shading`, `wireframe`, `solid`, `grid`, `light`, `section`, `measure`, `stats`, `snapshot` (save PNG in the Export tab), `health`, `panelToggle` (hide panel / show panel, P), `hoverName` (name of the part under the pointer).
 Off by default: `box`, `exaggerate`, `exportStl`.
 
 ## Viewer object
@@ -60,8 +62,11 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 | `v.exportSTL(name)` | Binary STL of the visible model, Z-up, true scale. Saves it as `<name>.stl.zip` (see `zip`) and returns the bare STL Blob. |
 | `v.addButton(bar, {label, key, tip:[title, body], toggle, onClick(on, v)})` | Adds a button to `'view'`, `'display'`, `'light'` or `'section'`, with house tooltip and hot key. |
 | `v.addKey(key, fn)` | Extra hot key (works only while the viewer has focus). |
-| `v.group(title, colour, parentBody)` | Without `parentBody`: a new side-panel **tab** (chip in `colour`, else the next tab colour). With another group's body as `parentBody`: a collapsible sub-section row inside it. Returns its body element. |
+| `v.group(title, colour, parentBody, tip)` | Without `parentBody`: a new side-panel **tab** (chip in `colour`, else the next tab colour). With another group's body as `parentBody`: a collapsible sub-section row inside it. `tip` is what it holds, written to follow "Title: " (e.g. `'the parts the relief is built from.'`); the tab or row title shows it room-style, and "the Title tab" in any tooltip shows in the tab's colour. Returns its body element. |
 | `v.setMeasure(on)`, `v.snap`, `v.setSnap(kind, on)` | Measure on or off; read or set the snap kinds (`vertex`, `midpoint`, `center`, `edge`, `face`). |
+| `v.measurements`, `v.clearMeasurements()`, `v.setSeeThrough(on)` | Every kept measurement `{ a, b, dist }` (model frame, true scale); clear them; see-through snapping while measuring. |
+| `v.snapshot(name)` | Saves the 3D view as `<name>-view.png` (PNG is on the claude.ai downloads allowlist, no zip needed); resolves to the PNG Blob. |
+| `v.toast(text, ms)`, `v.focus(worldPoint)` | A message over the view that fades; slide the orbit centre to a point (what double-clicking the model does). |
 | `v.setSafeGraphics(on)`, `v.safeGraphics` | Safe graphics (rebuilds the renderer). |
 | `v.setPanelWidth(px)`, `v.log(text)` | Side panel width (240 px to 60 %); add a step to the action trail shown after a graphics reset. |
 | `v.ui.row/button/range/select/tip` | The same builders the viewer uses, so added controls look identical. |

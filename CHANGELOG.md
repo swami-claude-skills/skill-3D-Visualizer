@@ -12,6 +12,20 @@ Core port of the room editor's newer work (decided 2026-12-01: core first, then 
 - **Measure snapping.** Points snap to the triangle under the pointer: vertex, edge midpoint, face center, anywhere along an edge, else the face. Each kind can be turned off in the Measure group (remembered under `snapKey`, `vz.snap`). Markers, the line and labels are drawn as a screen-size overlay so they stay easy to see at any zoom: a ring (vertex), diamond (edge midpoint), crosshair (face center), square (along edge) or dot (face) under the pointer, a label beside it naming the snap and the running distance from the first point, a thick haloed line between the points with the distance on it, and a "Measuring: click two points · stop ✕" chip over the view while measure is on.
 - **Crash hardening.** After the browser resets the 3D graphics, the viewer switches to **safe graphics** (no antialias, 1× pixels, low-power GPU), remembered under `gfxKey` (`vz.gfx`), with a toggle in 3D health. Full mode asks for the high-performance GPU. The last 6 resets and the actions before them survive a reload (`trailKey`, `vz.trail`) and show in 3D health under "before this page was loaded". The action trail keeps 24 steps. A click that moves under 5 px still counts as a click. Measure markers are no longer 3D objects, so measuring makes nothing on the GPU.
 - New API: `v.setMeasure(on)`, `v.snap`, `v.setSnap(kind, on)`, `v.setSafeGraphics(on)`, `v.safeGraphics`, `v.setPanelWidth(px)`, `v.log(text)`, `v.group(title, colour, parentBody)` (nested groups: open all / close all reach them too). The zoom tooltips list Shift (fine) and Option (fast) as keycaps. New options: `panelKey`, `snapKey`, `gfxKey`, `trailKey`, `safeGraphics`, `autoSafe`.
+- **Everything else generic from Room Layout 3D** (ported after Swami's review on 2026-12-02):
+  - Tooltip text follows the room editor's rules: a short lead before a colon is bold ("Measure: …"), status words (green / in range, yellow, pink / cannot be undone, grey) take their colours, "3D view", "side panel", "view cube" and "view bar" get a dotted underline, and "the Measure tab" shows in that tab's colour. Tips with no title show only the formatted text, as in the room editor.
+  - Every panel **tab** and **sub-section title** has a tooltip (`v.group(title, colour, parent, tip)`); sub-section tips end with "Click to open or close; Alt/Option-click opens or closes every subsection." Every bar label (View, Display, Light, Section cut, drag) has the room editor's cap tip.
+  - Text cut off with … shows its full text in the tooltip.
+  - **Views 1–6**: back (5) and left (6) added.
+  - **Measurements are kept**, drawn with numbered distance pills and listed in a Measurements sub-section of the Measure tab (total, x / y / z parts, ✕ to remove, clear all). Esc cancels a pending first point, Esc again stops measuring. The pointer shows not-allowed where nothing snaps, and a click there explains why. Measure tab sub-sections: Snap to, Measurements, Model size.
+  - **See-through (V)** while measuring: the model turns x-ray and snapping also finds points behind the front surface. Remembered under `xrayKey` (`vz.xray`).
+  - **Double-click the model** centres the view on that point (double-click empty space still fits).
+  - **Save PNG** in the Export tab (module `snapshot`, on): the view on its dark background.
+  - **Toast** messages over the view, with ×.
+  - **Hover name**: the name of the part under the pointer, beside it (module `hoverName`, option `hoverText`).
+  - **Graphics paused** cover from the room editor, with a restart 3D view button, and a toast when the view is back.
+  - The panel button reads **hide panel** / **show panel** (key P; the room editor uses S, which is box here).
+  - Left out as room-only: items, Dolby, speaker cones, dimensions, snap step, undo/history (planned edit kit), layouts and versions, cutaway, ceiling, seat view.
 - Pages built on 1.1.x need re-inlining with `scripts/inline.py`. Nothing in the API was removed.
 
 ## 1.1.1 (2026-12-01)
