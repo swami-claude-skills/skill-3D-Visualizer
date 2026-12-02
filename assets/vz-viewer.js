@@ -58,6 +58,7 @@
     'see-through': ['See-through', 'While measuring, the model turns see-through and the pointer also snaps to vertices, edges and faces behind the front surface. Remembered in this browser.', 'V', 'Measure'],
     measurements: ['Measurements', 'Every distance you have measured: the total, then the X, Y and Z parts. ✕ removes one; clear all removes them all.', '', 'Measure'],
     items: ['Items', 'Every item in the view. Click a row to select it; the eye hides or shows it.', '', 'Items'],
+    'item lock': ['Lock', 'Locked: it can\'t be moved or snapped. Click to unlock. Unlocked: free to move. Click to lock its position.', '', 'Items'],
     'item eye': ['Show or hide', 'Hides this item in the view, or shows it again. A hidden item is left out of fit, measure and export.', '', 'Items'],
     'delete item': ['Delete', 'Deletes the selected item. Undo brings it back.', 'Delete', 'Items'],
     undo: ['Undo', 'Takes back the last change to the items: a delete, hide or show, rename or opened file.', 'Ctrl/Cmd + Z', 'Items'],
@@ -235,7 +236,9 @@
     // the name of the part under the pointer, next to the pointer (opt.hoverText(pick, api) can give its own text)
     const hovEl = el('div', 'vz-hover'); stage.append(hovEl);
     function hoverName(p, e) {
-      let t = null; if (p && !meas) { if (opt.hoverText) t = opt.hoverText(p, api); else for (let o = p.object; o && o !== root; o = o.parent) if (o.name && !/^vz-/.test(o.name)) { t = o.name; break; } }
+      let t = null; if (p && !meas) { if (opt.hoverText) t = opt.hoverText(p, api); else { for (let o = p.object; o && o !== root; o = o.parent) if (o.name && !/^vz-/.test(o.name)) { t = o.name; break; }
+        let it = p.object; while (it && it.parent && it.parent !== root) it = it.parent;   // the room's hover tip adds " · locked"
+        if (t && it && it.userData && it.userData.vzLocked) t = { title: t, sub: 'locked' }; } }
       if (!t || !e) { hovEl.classList.remove('show'); return; }
       if (typeof t === 'string') hovEl.innerHTML = '<b>' + esc(t) + '</b>'; else hovEl.innerHTML = '<b>' + esc(t.title || '') + '</b>' + (t.sub ? '<span>' + esc(t.sub) + '</span>' : '');
       const r = stage.getBoundingClientRect(); let x = e.clientX - r.left + 14, y = e.clientY - r.top + 16; hovEl.classList.add('show');
@@ -916,6 +919,9 @@
     function deleteItem(o) { if (!o || o.parent !== root) return; const n = itemName(o), i = root.children.indexOf(o); if (o === selObj) selectItem(null, true); root.remove(o);
       record('delete ' + n, () => putAt(o, i), () => root.remove(o)); act('deleted ' + n); refresh({ refit: false }); }
     function setShown(o, v, quiet) { o.visible = v; if (!quiet) record((v ? 'show ' : 'hide ') + itemName(o), () => { o.visible = !v; }, () => { o.visible = v; }); act((v ? 'showed ' : 'hid ') + itemName(o)); refresh({ refit: false }); }
+    const isLocked = o => !!(o && o.userData && o.userData.vzLocked);
+    function setLocked(o, v, quiet) { if (!o) return; v = !!v; if (isLocked(o) === v) return; o.userData.vzLocked = v;
+      if (!quiet) record((v ? 'lock ' : 'unlock ') + itemName(o), () => { o.userData.vzLocked = !v; }, () => { o.userData.vzLocked = v; }); act((v ? 'locked ' : 'unlocked ') + itemName(o)); renderItems(); }
     function renderItems() {
       if (itemsBody) { const list = items(); itemsBody.innerHTML = ''; itemsBody.append(el('div', 'vz-note', list.length ? list.length + (list.length > 1 ? ' items' : ' item') + '. Click a row to select it; the eye hides an item. Show all and hide all change every item at once, and saved state brings back each item\'s own setting from before.' : 'No items. Open a model in the Import tab, or drop a file on the 3D view.'));
         if (list.length) { // the room editor's group bar: show all, hide all, saved state, and how many are hidden
@@ -928,17 +934,23 @@
             record('saved show/hide state', () => before.forEach((x, o) => o.visible = x), () => list.forEach(o => { if (visSaved.has(o)) o.visible = visSaved.get(o); })); act('saved show/hide state'); refresh({ refit: false }); });
           sb.disabled = !visSaved; sb.classList.toggle('on', !!same); gb.append(el('span', 'vz-mute', nh ? '<b>' + nh + '</b> hidden' : 'all shown')); }
         const ls = el('div', 'vz-ilist'); itemsBody.append(ls);
-        list.forEach((o, i) => { const ib = itemBox(o), r = el('div', 'vz-irow' + (o === selObj ? ' on' : '') + (o.visible ? '' : ' off'));
+        list.forEach((o, i) => { const ib = itemBox(o), lk = isLocked(o), r = el('div', 'vz-irow' + (o === selObj ? ' on' : '') + (o.visible ? '' : ' off') + (lk ? ' locked' : ''));
           const eye = el('button', 'vz-eye', o.visible ? '👁' : '–'); eye.type = 'button'; eye.setAttribute('aria-label', (o.visible ? 'Hide ' : 'Show ') + itemName(o, i)); attachTip(eye, 'item eye');
           eye.addEventListener('click', e => { e.stopPropagation(); setShown(o, !o.visible); });
+          const lb = el('button', 'vz-lk ' + (lk ? 'is-locked' : 'is-free'), lk ? '🔒' : '🔓'); lb.type = 'button'; lb.setAttribute('aria-label', (lk ? 'Unlock ' : 'Lock ') + itemName(o, i));
+          attachTip(lb, '', lk ? ['Locked', 'It can\'t be moved or snapped. Click to unlock.', ''] : ['Unlocked', 'Free to move. Click to lock its position.', '']);
+          lb.addEventListener('click', e => { e.stopPropagation(); setLocked(o, !lk); });
           const nm = el('span', 'vz-iname'); nm.textContent = itemName(o, i); const sz = el('span', 'vz-isub'); sz.textContent = ib ? ib.s.map(v => fmt(v, 1)).join(' × ') + U : 'empty';
-          r.append(eye, nm, sz); r.addEventListener('click', () => selectItem(o)); ls.append(r); }); }
+          r.append(eye, lb, nm); if (lk) r.append(el('span', 'vz-ilock', '· locked')); r.append(sz); r.addEventListener('click', () => selectItem(o)); ls.append(r); }); }
       if (selBody) { selBody.innerHTML = ''; const o = selObj;
         if (!o) { selBody.append(el('div', 'vz-note', 'Nothing selected. Click an item in the 3D view or in the Items tab.')); return; }
         const ib = itemBox(o); let tris = 0; o.traverse(m => { if ((m.isMesh || m.isInstancedMesh) && m.geometry && m.geometry.attributes.position) { const g = m.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1); } });
         const nr = row(selBody, 'name'), ni = el('input', 'vz-text'); ni.type = 'text'; ni.value = o.name || ''; ni.placeholder = itemName(o); nr.append(ni); attachTip(nr, '', ['Name', 'The name of this item, shown in the Items tab and when you point at it. Press Enter or click away to apply.', '']);
         ni.addEventListener('change', () => { const was = o.name, now = ni.value.trim(); if (was === now) return; o.name = now; record('rename ' + (was || itemName(o)), () => { o.name = was; }, () => { o.name = now; }); act('renamed an item'); renderItems(); }); ni.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') ni.blur(); });
         const st = el('div', 'vz-stats'); st.innerHTML = ib ? 'size <b>' + ib.s.map(v => fmt(v, 1)).join(' × ') + esc(U) + '</b> (X × Y × Z)<br>centre <b>' + ib.c.map(v => fmt(v, 1)).join(', ') + '</b><br>from <b>' + ib.min.map(v => fmt(v, 1)).join(', ') + '</b> to <b>' + ib.max.map(v => fmt(v, 1)).join(', ') + '</b><br>triangles <b>' + Math.round(tris).toLocaleString() + '</b>' + (o.visible ? '' : '<br><span class="vz-warn">hidden</span>') : 'This item has no geometry.'; selBody.append(st);
+        const cr = row(selBody), cb = (lbl, v, fn, tip) => { const l = el('label', 'vz-chk'), c = el('input'); c.type = 'checkbox'; c.checked = v; c.addEventListener('change', () => fn(c.checked)); l.append(c, document.createTextNode(' ' + lbl)); cr.append(l); attachTip(l, '', tip); };
+        cb('Visible', o.visible, v => setShown(o, v), ['Visible', 'Untick to hide this item. A hidden item is left out of fit, measure and export.', '']);
+        cb('Locked', isLocked(o), v => setLocked(o, v), ['Locked', 'Lock this item so it cannot be dragged.', '']);
         const r1 = row(selBody); btn(r1, o.visible ? 'hide' : 'show', '', () => setShown(o, !o.visible), 'item eye');
         if (ib) { btn(r1, 'centre on it', '', () => focusAt(ib.w.getCenter(new THREE.Vector3()))); btn(r1, 'fit to it', '', () => fitItem(o)); }
         const r2 = row(selBody), db = btn(r2, 'delete', '', () => deleteItem(o), 'delete item'); db.classList.add('vz-danger');
@@ -1139,7 +1151,7 @@
       setMeasure: setMeas, get snap() { return Object.assign({}, snapOn); }, setSnap(k, on) { if (k in snapOn) { snapOn[k] = !!on; try { localStorage.setItem(SKEY, JSON.stringify(snapOn)); } catch (e) {} } },
       setSafeGraphics(on) { setSafe(on, 'by the page'); if (started) restart(); health(); }, get safeGraphics() { return safeGfx; },
       setPanelWidth: w => setPW(w, true), log: act, toast, snapshot, importFile,
-      get items() { return items(); }, get selected() { return selObj; }, undo, redo, select: o => selectItem(o), deleteItem, setItemVisible: setShown, focus: w => focusAt(w),
+      get items() { return items(); }, get selected() { return selObj; }, undo, redo, select: o => selectItem(o), deleteItem, setItemVisible: setShown, setItemLocked: (o, v) => setLocked(o, v), isLocked, focus: w => focusAt(w),
       get measurements() { const P = p => ({ x: p.x, y: p.y, z: p.z, snap: p.snap }); return MS.map(m => ({ a: P(m.a), b: P(m.b), dist: dist3(m.a, m.b) })); },
       clearMeasurements: clearMeasures, setSeeThrough(on) { if (xrB && !!on !== seeThru) xrB.click(); },
       addButton(barName, s) { const b = btn(row(bars[barName] || bars.display), s.label, s.key || '', () => { if (s.toggle) b.classList.toggle('on'); s.onClick && s.onClick(b.classList.contains('on'), api); dirty(3); });

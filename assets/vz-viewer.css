@@ -265,3 +265,11 @@ body.vz-maxed{overflow:hidden}
 .vz-bar,.vz-tabs,.vz-subtools,.vz-btn,.vz-tab,.vz-gh,.vz-bar-lbl,.vz-cap,.vz-irow{-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
 .vz-grpvis{flex-wrap:wrap}
 .vz-mute{font-size:12px;color:var(--vz-mute)}.vz-mute b{color:#fff;font-weight:600}
+/* the room editor's lock: 🔒 / 🔓 after the eye, orange when locked, " · locked" after the name */
+.vz-lk{background:none;border:1px solid transparent;cursor:pointer;font-size:11px;padding:0 2px;line-height:1;min-width:18px;text-align:center}
+.vz-lk.is-free{opacity:.28;filter:grayscale(1)}
+.vz-lk.is-free:hover{opacity:.7}
+.vz-lk.is-locked{background:rgba(250,153,56,.2);border-color:rgba(250,153,56,.65);border-radius:4px;padding:1px 3px}
+.vz-irow.locked .vz-iname{color:#fac08a}
+.vz-ilock{flex:none;color:#fa9938;font-family:var(--vz-mono);font-size:10px}
+.vz-iname{flex-shrink:0;max-width:60%}.vz-isub{min-width:0}   /* the size gives way first, so the name and "· locked" stay readable */
