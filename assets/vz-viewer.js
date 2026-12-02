@@ -1324,7 +1324,7 @@
       setMeasure: setMeas, get snap() { return Object.assign({}, snapOn); }, setSnap(k, on) { if (k in snapOn) { snapOn[k] = !!on; try { localStorage.setItem(SKEY, JSON.stringify(snapOn)); } catch (e) {} } },
       setSafeGraphics(on) { setSafe(on, 'by the page'); if (started) restart(); health(); }, get safeGraphics() { return safeGfx; },
       setPanelWidth: w => setPW(w, true), log: act, toast, snapshot, importFile,
-      get items() { return items(); }, get selected() { return selObj; }, undo, redo, select: o => selectItem(o), deleteItem, setItemVisible: setShown, setItemLocked: (o, v) => setLocked(o, v), isLocked, rotateItem: deg => turnItem(deg), moveItem: (o, dx, dy, dz) => moveItem(o, new THREE.Vector3(...toW([dx || 0, dy || 0, dz || 0])).multiply(root.scale), 'move ' + itemName(o)), focus: w => focusAt(w),
+      get items() { return items(); }, get selected() { return selObj; }, undo, redo, select: o => selectItem(o), deleteItem, setItemVisible: setShown, setItemLocked: (o, v) => setLocked(o, v), isLocked, rotateItem: deg => turnItem(deg), moveItem: (o, dx, dy, dz) => isLocked(o) ? null : moveItem(o, new THREE.Vector3(...toW([dx || 0, dy || 0, dz || 0])).multiply(root.scale), 'move ' + itemName(o)), focus: w => focusAt(w),
       get measurements() { const P = p => ({ x: p.x, y: p.y, z: p.z, snap: p.snap }); return MS.map(m => ({ a: P(m.a), b: P(m.b), dist: dist3(m.a, m.b) })); },
       clearMeasurements: clearMeasures, setSeeThrough(on) { if (xrB && !!on !== seeThru) xrB.click(); },
       addButton(barName, s) { const b = btn(row(bars[barName] || bars.display), s.label, s.key || '', () => { if (s.toggle) b.classList.toggle('on'); s.onClick && s.onClick(b.classList.contains('on'), api); dirty(3); });
