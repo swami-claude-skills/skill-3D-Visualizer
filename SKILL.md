@@ -1,0 +1,88 @@
+---
+name: 3d-visualizer
+description: Embed Swami's 3D visualizer (the three.js viewer from the Image to Relief Generator) in any page with the same controls and look, including view cube, views, ortho, zoom region, flashing Maximize, section cut, light and measure. Use whenever Swami wants a 3D viewer, model preview or "my 3D visualizer" in a dashboard, tool or app, even without the words three.js.
+---
+
+# 3D Visualizer
+
+Swami's 3D visualizer is the viewer first built in the **Image to Relief Generator** (https://claude.ai/artifact/F5yin5aiRLYik5QvzXFpiw). This skill ships that viewer as one reusable module, so the relief generator, the Room Layout 3D editor and future tools all get the same controls, hot keys and look instead of hand-copied variants that drift apart.
+
+## Getting the files
+
+The viewer code lives beside this skill's live demo page, **3D Visualizer** (https://claude.ai/artifact/UByySQtgtxfqAykSDzCQK7), under `skill/`. If the files below aren't next to this SKILL.md, fetch them with the Artifact tool: `action: "read"`, that `url`, and `paths: ["skill/assets/vz-viewer.js", "skill/assets/vz-viewer.css", "skill/assets/vendor/three-r128.min.js", "skill/assets/vendor/OrbitControls-r128.js", "skill/scripts/inline.py", "skill/references/api.md"]` (add the loaders, `demo.html` or the other references when needed). The result says where each file was saved; work from those copies. Swami's project files also keep a copy in `3d-visualizer-skill/`.
+
+## What's in this skill
+
+| File | Use |
+|---|---|
+| `assets/vz-viewer.js` | The viewer (`VZ.create`). Works with three.js r128 (global `THREE`) and with modern ES-module three (tested on r170). |
+| `assets/vz-viewer.css` | Its look, built on the vibe-dashboard tokens (`--bg #0d0d0f`, `--cyan #00e5ff`, JetBrains Mono + DM Sans). |
+| `assets/vendor/three-r128.min.js`, `OrbitControls-r128.js` | MIT three.js r128, the same build the relief page inlines, for single-file pages. |
+| `assets/vendor/STLLoader-r128.js`, `OBJLoader-r128.js`, `GLTFLoader-r128.js` | three r128 loaders, for pages where people open their own model files. |
+| `assets/demo.html` | Two working viewers: a Z-up relief in mm and a Y-up room with no side panel. Start from it. |
+| `scripts/inline.py` | Inlines CSS + three + the viewer into a page at a `<!-- VZ:INLINE -->` marker, so the page stays one self-contained file. |
+| `references/api.md` | Every option, module, method and hot key. Read it before writing code. |
+| `references/relief-modules.md` | Relief-only extras (contours, shading presets, toolpath, height-grid exports) and how to add them. |
+| `references/room-editor-notes.md` | How the room editor differs (Y-up, inches, ES modules, own panel) and two ways it can adopt the module. |
+
+## How to add the viewer to a page
+
+1. **Pick the page.** A new dashboard or tool page starts from the vibe-dashboard skill (load it first; it owns the page shell). An existing page: read it first, and find out whether it uses global three r128 or ES modules.
+2. **Place the host.** In a vibe dashboard, give the viewer its own section, the way the relief page does:
+   ```html
+   <div class="section cat-viewer" data-title="3D Model Viewer" data-cat="viewer">
+     <div class="sec-head"><span class="sec-num">04</span><span class="sec-title">3D Model Viewer</span><span class="cat-badge">3D VIEWER</span><span class="chevron">▶</span></div>
+     <div class="sec-body">
+       <p>One or two sentences on what the model is and where it comes from.</p>
+       <div class="subsec" data-tag="viewer" data-desc="Interactive 3D model viewer"><div id="mv"></div></div>
+       <div class="table-wrap no-sort" data-desc="Viewer controls and hot keys" id="mvKeys"></div>
+       <div class="callout"><span class="lbl">Hot keys</span>Click inside the 3D frame first; the keys then work only while the viewer has focus, so they never clash with the page's other shortcuts.</div>
+     </div>
+   </div>
+   ```
+   Fill the table with `document.getElementById('mvKeys').innerHTML = VZ.controlsTable(modules)` in a script that runs before the dashboard's search script, so search indexes it. Give the `viewer` category its colour from the vibe-dashboard palette like any other category.
+3. **Load the code.**
+   - Classic single-file page: put `<!-- VZ:INLINE -->` in `<head>` and run `python3 scripts/inline.py page.html` (add `--loaders stl,obj,gltf` when the page opens model files). Re-run it whenever the skill's viewer changes; it replaces the block between the markers.
+   - Page that bundles its own three (ES modules, like the room editor): `python3 scripts/inline.py page.html --no-three`, then pass `{ THREE, OrbitControls }` to `VZ.create`.
+4. **Create it and load a model.**
+   ```js
+   const v = VZ.create('#mv', { up: 'z', units: 'mm', modules: { box: true, exportStl: true } });
+   v.setObject(mesh);          // any THREE.Object3D; call v.refresh() after changing it yourself
+   ```
+   Use `up: 'z'` for CAD, CNC, relief and STL models and `up: 'y'` for three.js or glTF scenes. For files the person drops in, parse them with the inlined loaders and pass the result to `setObject`, e.g. `new THREE.Mesh(new THREE.STLLoader().parse(arrayBuffer), new THREE.MeshStandardMaterial({ color: 0xd9b98a, roughness: .7 }))`. STL files are Z-up; glTF files are Y-up.
+5. **Add page-specific controls with the hooks**, not by editing `vz-viewer.js`: `v.addButton`, `v.group`, `v.ui.*`, `shadingModes` + `onShading` + `v.setLegend`, `pick`, `formatLength`, `onFrame`. The hooks keep the look and tooltips identical. If a page needs something every viewer should have, change the module in this skill, bump `VERSION`, and say which pages need re-inlining.
+6. **Test it in a real browser** before publishing (step below).
+7. **Publish** following the artifact skills. Artifacts block plain download links, so with `exportStl` on, declare `capabilities: { downloads: true }` and pass
+   `save: async (blob, filename) => { const d = await claude.use('downloads'); if (d) await d.save({ filename, data: blob }); }`
+   (hide the export group when `d` is `null`). Load the artifact-capabilities skill for the details.
+
+## The look and behaviour to keep
+
+These are what make it Swami's visualizer. Keep them on every page.
+
+- Bars around the stage in this order: **View** (iso 1, top 2, front 3, right 4, fit F | ortho O, auto-rotate R, zoom region Z | **drag: orbit / pan** | **zoom + / zoom −** | **? how to move**, then **maximize X** at the far right), **Display** under it; **Light** (azimuth, elevation, intensity) and **Section cut** under the stage. Side panel on the right (300 px) with collapsible groups that all start collapsed.
+- The **Maximize button flashes** (cyan, 5 pulses) each time the viewer comes into view, so people find it. Maximized, the viewer fills the window; Esc or X leaves.
+- **Visible navigation.** People shouldn't have to guess how to move: keep the drag orbit/pan choice (remembered per browser; Shift-drag does the other, right-drag pans), the zoom buttons (hold to repeat, Shift fine, Option big, + / − keys), the "? how to move" list of every mouse, trackpad, touch and key control, and the hint line at the bottom of the model. Add page-specific moves (dragging items, nudging) with `helpRows`, not a second list.
+- **View cube** top-right with an X/Y/Z triad; click a face or corner dot to swing there, drag it to orbit. Perspective/orthographic badge beside it. Probe readout (X, Y, Z, slope) top-left.
+- **House tooltips** (title, what it does, hot key) on every control. Never use the browser's `title` tooltips.
+- **Hot keys only while the 3D frame has focus**, so they never fight the dashboard's own shortcuts.
+- Colours: cyan `#00e5ff` for active controls, wireframe and zoom box; orange `#fa9938` for measure and box; pink `#fa3899` for section cut outlines; dark radial stage background.
+- It draws only when something changes, keeps the canvas under about 2.6 megapixels, starts only when visible, and rebuilds itself after the browser resets the graphics (logged under 3D health).
+
+## Testing
+
+Swami checks 3D pages in **Safari** (Comet crashes WebGL on his Mac), so say what still needs a Safari check, such as trackpad pinch. Chromium and Playwright are preinstalled. Launch with `chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })` so WebGL works headless. ES-module pages need a local server (`python3 -m http.server`), not `file://`. Check at least:
+
+- no console errors; `v.renderer` exists; the Maximize button has class `vz-flash` right after the viewer appears;
+- keys 1–4, O, W, X then Escape change the view, wireframe and maximize state;
+- the pan button sets `v.controls.mouseButtons.LEFT` to pan and survives a reload; zoom + / − and the + / − keys change the camera distance (or `camera.zoom` in ortho); `?` opens the list and Esc closes it;
+- the probe shows numbers when the pointer is over the model;
+- a section cut slider hides part of the model and draws the pink outline;
+- for exports, `v.exportSTL()` returns a non-empty Blob;
+- look at one screenshot yourself: model framed, nothing washed out, bars not wrapping badly at the page's width.
+
+## When something looks wrong
+
+- **Colours washed out on r128**: don't set `renderer.outputEncoding = sRGBEncoding` for ordinary materials; the module leaves r128 linear and lets r152+ manage colour itself.
+- **Model tiny, huge or clipped**: call `v.refresh({ refit: true })` after changing geometry; the near/far planes, grid and slider ranges follow the model's size.
+- **Section cut ignored on a custom ShaderMaterial**: the material must include three's clipping chunks (`#include <clipping_planes_pars_fragment>` etc.) or handle the planes itself, as the relief shader does with its own `uClip` uniform.

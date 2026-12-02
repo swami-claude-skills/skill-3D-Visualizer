@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Visualizer Demo</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#0d0d0f;--panel:#141418;--panel-2:#1a1a20;--cyan:#00e5ff;--text:#e8e8ec;--text-dim:#9aa0aa;--text-mute:#6a6f78;--border:#26262e;--green:#00ff88;
+    --mono:'JetBrains Mono',monospace;--sans:'DM Sans',sans-serif}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);padding:22px}
+  h2{font-family:var(--mono);font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--cyan);margin:26px 0 10px}
+</style>
+<!-- VZ:INLINE (inline.py replaces this line with the viewer CSS, three.js r128, OrbitControls and vz-viewer.js) -->
+<link rel="stylesheet" href="vz-viewer.css">
+<script src="vendor/three-r128.min.js"></script>
+<script src="vendor/OrbitControls-r128.js"></script>
+<script src="vz-viewer.js"></script>
+<!-- /VZ:INLINE -->
+</head>
+<body>
+<h2>Relief-style model (Z-up, mm)</h2>
+<div id="relief"></div>
+<h2>Room-style model (Y-up, mm, no side panel)</h2>
+<div id="room"></div>
+<script>
+  // 1) a heightfield "sign" 200 x 120 mm, base 6 mm + 8 mm relief, Z-up like the relief generator
+  const NX = 201, NY = 121, g = new THREE.PlaneGeometry(200, 120, NX - 1, NY - 1), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, 6 + 8 * Math.exp(-((x - 30) ** 2 + y * y) / 900) + 3 * Math.sin(x / 9) * Math.cos(y / 11) * .5 + 1.5); }
+  g.translate(100, 60, 0); g.computeVertexNormals();
+  const sign = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd9b98a, roughness: .7, side: THREE.DoubleSide }));
+  window.reliefV = VZ.create('#relief', { up: 'z', units: 'mm', modules: { box: true, exaggerate: true, exportStl: true }, boxLabel: 'stock box', fileName: 'relief' });
+  reliefV.setObject(sign);
+
+  // 2) a room 5 x 2.7 x 4 m in mm, Y-up like three.js / glTF; no side panel (the page has its own)
+  const room = new THREE.Group(), wall = new THREE.MeshStandardMaterial({ color: 0x9aa4b2, roughness: .9, side: THREE.DoubleSide });
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(5000, 20, 4000), new THREE.MeshStandardMaterial({ color: 0x6b5a48 })); floor.position.y = -10; room.add(floor);
+  [[0, 1350, -2000, 5000, 2700, 100], [-2500, 1350, 0, 100, 2700, 4000], [2500, 1350, 0, 100, 2700, 4000]].forEach(([x, y, z, w, h, d]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wall); m.position.set(x, y, z); room.add(m); });
+  const sofa = new THREE.Mesh(new THREE.BoxGeometry(2200, 800, 900), new THREE.MeshStandardMaterial({ color: 0x38dafa })); sofa.position.set(0, 400, 1000); room.add(sofa);
+  window.roomV = VZ.create('#room', { up: 'y', units: 'mm', panel: false, height: 520, modules: { measure: true, health: false } });
+  roomV.setObject(room);
+</script>
+</body>
+</html>

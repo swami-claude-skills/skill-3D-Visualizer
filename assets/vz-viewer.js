@@ -1,0 +1,672 @@
+/* ===== VZ 3D Visualizer v1.1.0 — Swami's reusable three.js viewer.
+   Controls and look come from the Image to Relief Generator viewer: View bar (iso/top/front/right, fit, ortho,
+   auto-rotate, zoom region, drag orbit/pan, zoom +/−, "? how to move", flashing Maximize), Display bar (shading, flat/smooth, wireframe, solid, grid + axes,
+   box, Z exaggeration), view cube, probe readout, Light bar, Section cut bar, side panel (measure, export, 3D health),
+   house tooltips and focus-only hot keys. Works with any THREE.Object3D, three.js r128 (global THREE) or newer (ES modules).
+   Usage:  const v = VZ.create(hostEl, { THREE, OrbitControls, up: 'z', units: 'mm' });  v.setObject(mesh);
+   MIT-licensed three.js is not included here; pass it in or load it first. ===== */
+(function (global) {
+  'use strict';
+  const VERSION = '1.1.0';
+  const MODULES = { views: true, ortho: true, autoRotate: true, maximize: true, zoomRegion: true, nav: true, zoomButtons: true, help: true, hint: true, cube: true, probe: true,
+    shading: true, wireframe: true, solid: true, grid: true, box: false, exaggerate: false, light: true, section: true,
+    measure: true, stats: true, exportStl: false, health: true };
+  // title, what it does, hot key — used for the tooltips and for VZ.controlsTable()
+  const TIPS = {
+    iso: ['Isometric view', 'Looks at the model from the front-right, above.', '1', 'View'],
+    top: ['Top view', 'Looks straight down (plan view).', '2', 'View'],
+    front: ['Front view', 'Looks from the front.', '3', 'View'],
+    right: ['Right view', 'Looks from the right side.', '4', 'View'],
+    fit: ['Fit', 'Frames the whole model, keeping the current direction. Double-click the view also fits.', 'F', 'View'],
+    ortho: ['Orthographic', 'Switches between perspective and orthographic. Orthographic has no foreshortening: true plan and elevation views.', 'O', 'View'],
+    'auto-rotate': ['Auto-rotate', 'Slowly turns the model around its centre, for a presentation view.', 'R', 'View'],
+    'zoom region': ['Zoom region', 'Turn on, then drag a box in the view: the view zooms to fit that box and the button turns off.', 'Z · or Alt/Option + drag · Esc cancels', 'View'],
+    maximize: ['Maximize', 'Fills the browser window with the viewer. It flashes each time the viewer comes into view.', 'X · Esc exits', 'View'],
+    orbit: ['Drag: orbit', 'Dragging empty space in the view turns the model around its centre. Right-drag or Shift-drag still pans. Remembered in this browser.', '', 'Mouse'],
+    pan: ['Drag: pan', 'Dragging empty space in the view slides the model sideways and up or down, without turning it. Shift-drag orbits while this is on. Remembered in this browser.', '', 'Mouse'],
+    drag: ['Drag mode', 'What dragging empty space does: orbit turns the model, pan slides it. Shift-drag does the other one, and right-drag always pans.', '', 'Mouse'],
+    'zoom +': ['Zoom in', 'Zooms toward the centre of the view. Hold to keep zooming. Shift: fine steps, Option (Alt): big steps.', '+', 'View'],
+    'zoom −': ['Zoom out', 'Zooms away from the centre of the view. Hold to keep zooming. Shift: fine steps, Option (Alt): big steps.', '−', 'View'],
+    'how to move': ['How to move', 'Opens a list of every mouse, trackpad, touch and key control for moving around the view.', '?', 'View'],
+    'view cube': ['View cube', 'Top-right of the frame. Turns with the camera; click a face or a corner dot to swing the view there, or drag it to orbit.', '', 'View'],
+    shading: ['Shading', 'Colours the surface: the model’s own colours, clay, normals (shows surface direction) or x-ray (see-through).', '', 'Display'],
+    surface: ['Flat or smooth', 'Smooth blends the shading across faces; flat lights every facet on its own, showing the mesh as it really is.', '', 'Display'],
+    wireframe: ['Wireframe', 'Draws the mesh edges over the surface, or on their own when the solid is hidden. Pick feature edges or every triangle.', 'W', 'Display'],
+    solid: ['Solid', 'Shows or hides the shaded solid. Hide it with wireframe on to see the bare mesh.', 'H', 'Display'],
+    'grid + axes': ['Grid + axes', 'Floor grid and the X (red), Y (green), Z (blue) axes at the origin.', 'G', 'Display'],
+    box: ['Box', 'Outlines the box around the model.', 'S', 'Display'],
+    'Z exaggerate': ['Z exaggeration', 'Stretches the heights 0.5× to 3× for viewing only. Readouts and exports stay at true scale.', '', 'Display'],
+    azimuth: ['Light azimuth', 'Compass direction the key light comes from, 0° to 360°. Low, side-on light shows small detail best.', '', 'Light'],
+    elevation: ['Light elevation', 'Height of the key light above the horizon, 5° (grazing) to 90° (straight down).', '', 'Light'],
+    intensity: ['Light intensity', 'Brightness of the key light.', '', 'Light'],
+    'section cut': ['Section cut', 'Trims the model from any side; a pink outline shows each active cut. "reset" clears every cut.', '', 'Section cut'],
+    probe: ['Probe readout', 'X, Y, Z and slope under the pointer, top-left of the frame.', '', 'Mouse'],
+    mouse: ['Orbit / pan / zoom', 'Drag empty space to orbit (or pan, with drag: pan on), right-drag or Shift-drag for the other, scroll or pinch to zoom, double-click to fit. Touch: one finger follows the drag choice, two fingers pinch and slide.', '', 'Mouse'],
+    measure: ['Measure', 'Click two points for 3D distance, plan distance and height difference.', 'M', 'Measure'],
+    export: ['Export STL', 'Saves the visible model as a binary STL, Z-up, at true scale.', '', 'Export'],
+    health: ['3D health', 'Graphics card, canvas size, mesh memory and a log of graphics resets; the viewer rebuilds itself after a reset.', '', 'Measure'],
+  };
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const V3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], norm: a => { const m = Math.hypot(...a) || 1; return a.map(v => v / m); } };
+  const nice = x => { const p = Math.pow(10, Math.floor(Math.log10(Math.max(x, 1e-9)))), f = x / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; };
+
+  /* ---------- one shared tooltip per page ---------- */
+  let tipEl = null, tipFor = null, tipT = 0;
+  function tipInit() {
+    if (tipEl) return; tipEl = el('div', 'vz-tip'); tipEl.setAttribute('role', 'tooltip'); document.body.appendChild(tipEl);
+    addEventListener('scroll', hideTip, { passive: true });
+  }
+  function showTip(n) {
+    tipFor = n; tipEl.innerHTML = '<div class="t">' + esc(n.dataset.tip) + '</div><div>' + esc(n.dataset.tipBody || '') + '</div>' + (n.dataset.tipKeys ? '<div class="k">' + esc(n.dataset.tipKeys) + '</div>' : '');
+    tipEl.classList.add('show'); const r = n.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8), y = r.bottom + 8; if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 8);
+    tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
+  }
+  function hideTip() { clearTimeout(tipT); tipFor = null; if (tipEl) tipEl.classList.remove('show'); }
+  function attachTip(node, key, over) {
+    const t = over || TIPS[key]; if (!t) return; node.dataset.tip = t[0]; node.dataset.tipBody = t[1];
+    if (t[2]) node.dataset.tipKeys = 'Hot key: ' + t[2]; node.removeAttribute('title');
+  }
+
+  function create(host, opt) {
+    opt = opt || {};
+    if (typeof host === 'string') host = document.querySelector(host);
+    const THREE = opt.THREE || global.THREE, OC = opt.OrbitControls || (THREE && THREE.OrbitControls);
+    if (!host) throw new Error('VZ: host element not found');
+    if (!THREE || !OC) throw new Error('VZ: pass { THREE, OrbitControls } or load three.js r128 + OrbitControls first');
+    const M = Object.assign({}, MODULES, opt.modules || {});
+    const UP = opt.up === 'y' ? 'y' : 'z', UNITS = opt.units == null ? 'mm' : opt.units, DEC = opt.decimals == null ? 2 : opt.decimals;
+    const REV = parseInt(THREE.REVISION, 10) || 128, LK = REV >= 155 ? Math.PI : 1;   // r155+ uses physical light units
+    // model frame: x right, y back, z up. World is the same for up:'z'; for up:'y' (glTF / three default) model (x,y,z) = world (x,-z,y)
+    const toW = UP === 'z' ? a => a.slice() : a => [a[0], a[2], -a[1]];
+    const fromW = UP === 'z' ? a => a.slice() : a => [a[0], -a[2], a[1]];
+    const UPW = new THREE.Vector3(...toW([0, 0, 1])), upIdx = UP === 'z' ? 2 : 1;
+    const fmt = (v, d = DEC) => (+v).toFixed(d), U = UNITS ? ' ' + UNITS : '';
+    const L = opt.formatLength || (v => fmt(v));   // readout format hook, e.g. feet-inches for the room editor
+    tipInit();
+
+    /* ---------- UI shell ---------- */
+    host.classList.add('vz'); host.innerHTML = '';
+    if (opt.height) host.style.setProperty('--vz-h', typeof opt.height === 'number' ? opt.height + 'px' : opt.height);
+    const frame = el('div', 'vz-frame'), panel = el('div', 'vz-panel');
+    const bars = { view: el('div', 'vz-bar vz-bar-top'), display: el('div', 'vz-bar vz-bar-top'), light: el('div', 'vz-bar vz-bar-bot'), section: el('div', 'vz-bar vz-bar-bot') };
+    Object.entries(bars).forEach(([k, b]) => { b.setAttribute('role', 'toolbar'); b.setAttribute('aria-label', k); });
+    const stage = el('div', 'vz-stage'); stage.tabIndex = 0; stage.setAttribute('aria-label', (opt.label || '3D viewer') + ' — drag to orbit or pan, right-drag to pan, scroll to zoom, ? lists every control');
+    frame.append(bars.view, bars.display, stage, bars.light, bars.section); host.append(frame, panel);
+    const hud = el('div', 'vz-hud', '<div>X <b data-p="x">—</b> · Y <b data-p="y">—</b></div><div>Z <b data-p="z">—</b> · slope <b data-p="s">—</b></div><div class="vz-meas"></div>');
+    const badge = el('div', 'vz-badge', 'perspective'), legend = el('div', 'vz-legend'), gnote = el('div', 'vz-gnote');
+    const empty = el('div', 'vz-busy on', esc(opt.emptyText || 'No model loaded yet'));
+    const errBox = el('div', 'vz-err'); errBox.hidden = true;
+    stage.append(badge, legend, empty, gnote, errBox); if (M.probe || M.measure) stage.append(hud);
+    const hint = el('div', 'vz-hint'); if (M.hint) { stage.append(hint); host.classList.add('vz-hashint'); }
+    const q = s => hud.querySelector(s);
+
+    const grp = title => {
+      const g = el('div', 'vz-grp'), h = el('button', 'vz-gh', '<span>' + esc(title) + '</span><span class="vz-chev">▶</span>'), b = el('div', 'vz-gbody');
+      h.type = 'button'; h.setAttribute('aria-expanded', 'false'); b.hidden = true;
+      h.addEventListener('click', () => { b.hidden = !b.hidden; h.setAttribute('aria-expanded', String(!b.hidden)); g.classList.toggle('open', !b.hidden); });
+      g.append(h, b); panel.append(g); host.classList.remove('vz-nopanel'); return b;
+    };
+    const row = (g, label) => { const r = el('div', 'vz-row'); if (label) r.append(el('label', '', esc(label))); g.append(r); return r; };
+    const btn = (r, text, key, fn, tipKey) => { const b = el('button', 'vz-btn', esc(text) + (key ? '<kbd>' + esc(key) + '</kbd>' : '')); b.type = 'button'; b.addEventListener('click', fn); r.append(b); attachTip(b, tipKey || text); return b; };
+    const range = (g, label, min, max, step, val, unit, fn, tipKey) => {
+      const r = row(g, label), i = el('input'); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.value = val;
+      const v = el('span', 'val', val + unit); i.addEventListener('input', () => { v.textContent = i.value + unit; fn(+i.value, false); });
+      i.addEventListener('change', () => fn(+i.value, true)); r.append(i, v); attachTip(r, tipKey || label);
+      i.setVal = (x, mx) => { if (mx != null) { i.max = mx; } i.value = x; v.textContent = (+x).toFixed(i.step < 1 ? 1 : 0) + unit; }; return i;
+    };
+    const select = (g, label, opts, val, fn, tipKey) => { const r = label ? row(g, label) : g, s = el('select');
+      opts.forEach(([v, t]) => { const o = el('option', '', esc(t)); o.value = v; s.append(o); }); s.value = val; s.addEventListener('change', () => fn(s.value)); r.append(s); attachTip(label ? r : s, tipKey || label); return s; };
+    if (opt.panel === false || !M.measure && !M.stats && !M.exportStl && !M.health) host.classList.add('vz-nopanel');
+
+    /* ---------- three.js state ---------- */
+    let renderer = null, scene, root, helpers, persp, ortho, cam, controls, hemi, key, grid, axes, boxHelper = null, cutLines = null, markA = null, markB = null, measLine = null;
+    let started = false, failed = false, onScreen = true, dirtyFrames = 4, tw = null, drawnOnce = false;
+    let autoRot = false, wireOn = false, wireAll = false, solidOn = true, flat = false, gridOn = true, boxOn = !!opt.boxOn, EX = 1, mode = 'model';
+    let B = { min: [0, 0, 0], max: [1, 1, 1], c: [.5, .5, .5], s: [1, 1, 1], r: 1 };   // bounds, model frame, true scale
+    const PX_BUDGET = 2.6e6;
+    const dirty = (n = 3) => { dirtyFrames = Math.max(dirtyFrames, n); };
+    const isHelper = o => { for (let p = o; p; p = p.parent) if (p.userData && p.userData.vzHelper) return true; return false; };
+    const meshes = () => { const out = []; if (root) root.traverse(o => { if ((o.isMesh || o.isInstancedMesh) && !isHelper(o)) out.push(o); }); return out; };
+
+    scene = new THREE.Scene(); root = new THREE.Group(); root.name = 'vz-root'; helpers = new THREE.Group(); helpers.userData.vzHelper = true; scene.add(root, helpers);
+    hemi = new THREE.HemisphereLight(0xbfd0ff, 0x302820, .7 * LK); hemi.position.copy(UPW); scene.add(hemi);
+    key = new THREE.DirectionalLight(0xffffff, .9 * LK); scene.add(key, key.target);
+    persp = new THREE.PerspectiveCamera(35, 1, .1, 1e5); persp.up.copy(UPW);
+    ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -1e5, 1e5); ortho.up.copy(UPW); cam = persp;
+    axes = new THREE.AxesHelper(1); axes.userData.vzHelper = true; helpers.add(axes);
+
+    /* ---------- bounds + framing ---------- */
+    function computeBounds() {
+      const bx = new THREE.Box3(), tmp = new THREE.Box3(); let any = false;
+      root.updateMatrixWorld(true);
+      meshes().forEach(m => { if (!m.geometry) return; if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); tmp.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld); bx.union(tmp); any = true; });
+      if (!any) return false;
+      // world box -> model frame (true scale: divide the exaggerated up axis back)
+      const a = fromW([bx.min.x, bx.min.y, bx.min.z]), b = fromW([bx.max.x, bx.max.y, bx.max.z]);
+      const mn = [0, 1, 2].map(k => Math.min(a[k], b[k])), mx = [0, 1, 2].map(k => Math.max(a[k], b[k]));
+      if (EX !== 1) { const z0 = floorZ; mx[2] = z0 + (mx[2] - z0) / EX; mn[2] = z0 + (mn[2] - z0) / EX; }
+      B = { min: mn, max: mx, c: mn.map((v, k) => (v + mx[k]) / 2), s: mn.map((v, k) => mx[k] - v), r: Math.max(1e-6, Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) / 2) };
+      return true;
+    }
+    const zv = z => floorZ + (z - floorZ) * EX;               // true model z -> displayed model z
+    let floorZ = 0;
+    const showB = () => ({ min: [B.min[0], B.min[1], zv(B.min[2])], max: [B.max[0], B.max[1], zv(B.max[2])] });
+    const centerW = () => { const s = showB(); return new THREE.Vector3(...toW([(s.min[0] + s.max[0]) / 2, (s.min[1] + s.max[1]) / 2, (s.min[2] + s.max[2]) / 2])); };
+    function camDir() { if (!controls) return V3.norm([.55, -.95, .75]); const p = cam.position, t = controls.target; return V3.norm(fromW([p.x - t.x, p.y - t.y, p.z - t.z])); }
+    function frameDist(dirM) {   // distance (perspective) and half-height (ortho) that fit the shown box seen from dirM
+      const f = dirM.map(v => -v); let r = V3.cross(f, [0, 0, 1]); if (Math.hypot(...r) < 1e-4) r = [1, 0, 0]; r = V3.norm(r); const u = V3.cross(r, f);
+      const s = showB(), c = [0, 1, 2].map(k => (s.min[k] + s.max[k]) / 2), rect = stage.getBoundingClientRect(), asp = Math.max(.2, rect.width / Math.max(1, rect.height));
+      const tv = Math.tan(persp.fov * Math.PI / 360), th = tv * asp; let d = 0, hh = 0;
+      for (let i = 0; i < 8; i++) { const p = [i & 1 ? s.max[0] : s.min[0], i & 2 ? s.max[1] : s.min[1], i & 4 ? s.max[2] : s.min[2]], v = V3.sub(p, c);
+        const x = Math.abs(V3.dot(v, r)), y = Math.abs(V3.dot(v, u)), z = -V3.dot(v, f);
+        d = Math.max(d, z + Math.max(x / th, y / tv)); hh = Math.max(hh, y, x / asp); }
+      return { d: d * 1.1, hh: hh * 1.15 };
+    }
+    let orthoH = 1;
+    function fitOrtho() { const r = stage.getBoundingClientRect(), a = r.width / Math.max(1, r.height);
+      ortho.left = -orthoH * a; ortho.right = orthoH * a; ortho.top = orthoH; ortho.bottom = -orthoH; ortho.updateProjectionMatrix(); }
+    const DIRS = { iso: [.55, -.95, .75], top: [0, -0.0001, 1], front: [0, -1, 0.0001], right: [1, 0, 0.0001], back: [0, 1, .0001], left: [-1, 0, .0001], bottom: [0, -0.0001, -1] };
+    function view(name) {
+      if (!started || !controls) return; const dirM = name === 'fit' ? camDir() : V3.norm(DIRS[name] || DIRS.iso);
+      const c = centerW(), F = frameDist(dirM), dW = new THREE.Vector3(...toW(dirM));
+      tw = null; controls.target.copy(c); persp.position.copy(c).addScaledVector(dW, F.d); ortho.position.copy(c).addScaledVector(dW, Math.max(F.d, B.r * 4));
+      orthoH = F.hh; ortho.zoom = 1; fitOrtho(); persp.lookAt(c); ortho.lookAt(c); controls.update(); dirty(4);
+    }
+    function setClip() {   // near/far from the model size so tiny and huge models both draw cleanly
+      persp.near = Math.max(B.r / 2000, 1e-4); persp.far = B.r * 400; persp.updateProjectionMatrix();
+      ortho.near = -B.r * 200; ortho.far = B.r * 200; ortho.updateProjectionMatrix();
+      if (controls) { controls.minDistance = B.r * .01; controls.maxDistance = B.r * 60; }
+    }
+
+    /* ---------- materials: shading modes, flat/smooth, solid on/off, section cut planes ---------- */
+    const planes = [];   // active clipping planes
+    const OVR = {};
+    function override(m) {
+      if (m === 'model') return null;
+      if (!OVR[m]) OVR[m] = m === 'clay' ? new THREE.MeshStandardMaterial({ color: 0xc9bca8, roughness: .85, metalness: 0, side: THREE.DoubleSide })
+        : m === 'normals' ? new THREE.MeshNormalMaterial({ side: THREE.DoubleSide })
+        : new THREE.MeshStandardMaterial({ color: 0x8fd8ff, roughness: .4, metalness: 0, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide });
+      return OVR[m];
+    }
+    function applyMaterials() {
+      const ov = override(mode);
+      meshes().forEach(o => {
+        if (o.userData.vzOrig === undefined) o.userData.vzOrig = o.material;
+        o.material = ov || o.userData.vzOrig;
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (!m) return;
+          if ('flatShading' in m && m.flatShading !== flat) { m.flatShading = flat; m.needsUpdate = true; }
+          m.visible = solidOn; m.clippingPlanes = planes.length ? planes : null; m.clipShadows = true; });
+      });
+      if (wireGroup) wireGroup.forEach(l => { l.material.opacity = solidOn ? .35 : .75; l.material.clippingPlanes = planes.length ? planes : null; });
+      dirty(3);
+    }
+    let wireGroup = null;
+    function buildWire() {
+      if (wireGroup) wireGroup.forEach(l => { if (l.parent) l.parent.remove(l); l.geometry.dispose(); l.material.dispose(); }); wireGroup = null;
+      if (!wireOn) { dirty(2); return; }
+      wireGroup = [];
+      meshes().forEach(o => { if (!o.geometry || o.isInstancedMesh) return;
+        const g = wireAll ? new THREE.WireframeGeometry(o.geometry) : new THREE.EdgesGeometry(o.geometry, 20);
+        const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: solidOn ? .35 : .75 }));
+        l.userData.vzHelper = true; l.renderOrder = 2; o.add(l); wireGroup.push(l); });
+      applyMaterials();
+    }
+    function buildBox() {
+      if (boxHelper) { helpers.remove(boxHelper); boxHelper.geometry.dispose(); boxHelper = null; }
+      if (!boxOn || !started) { dirty(2); return; }
+      const s = showB(), sz = toW([s.max[0] - s.min[0], s.max[1] - s.min[1], s.max[2] - s.min[2]]).map(Math.abs);
+      boxHelper = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(...sz)), new THREE.LineBasicMaterial({ color: 0xfa9938, transparent: true, opacity: .7 }));
+      boxHelper.position.copy(centerW()); helpers.add(boxHelper); dirty(2);
+    }
+    function buildGrid() {
+      if (grid) { helpers.remove(grid); grid.geometry.dispose(); }
+      const cell = opt.gridStep || nice(Math.max(B.s[0], B.s[1], 1e-6) / 10), n = 40;
+      grid = new THREE.GridHelper(cell * n, n, 0x0f2a33, 0x0b1216); grid.material.transparent = true; grid.material.opacity = .55;
+      if (UP === 'z') grid.rotation.x = Math.PI / 2;
+      const cx = Math.round(B.c[0] / cell) * cell, cy = Math.round(B.c[1] / cell) * cell, g0 = toW([cx, cy, floorZ - B.r * .0005]);
+      grid.position.set(...g0); grid.userData.vzHelper = true; helpers.add(grid);
+      axes.scale.setScalar(cell * 3); axes.position.set(...toW([0, 0, floorZ + B.r * .0005]));
+      grid.visible = axes.visible = gridOn && M.grid; dirty(2);
+    }
+
+    /* ---------- exaggeration: scale the up axis about the floor (display only) ---------- */
+    function applyEx() {
+      root.scale.set(1, 1, 1); root.position.set(0, 0, 0); root.scale.setComponent(upIdx, EX);
+      root.position.setComponent(upIdx, (UP === 'z' ? floorZ : floorZ) * (1 - EX));
+      root.updateMatrixWorld(true); buildBox(); updateMeasure(); updateCuts(); dirty(4);
+    }
+
+    /* ---------- section cut (any mesh: three.js clipping planes) ---------- */
+    const cut = { x0: null, x1: null, y0: null, y1: null, z0: null, z1: null };
+    const CUTAX = (opt.sectionAxes || 'xyz').split('');
+    function updateCuts() {
+      planes.length = 0; if (cutLines) { helpers.remove(cutLines); cutLines.geometry.dispose(); cutLines = null; }
+      const v = [], s = showB();
+      [['x', 0], ['y', 1], ['z', 2]].forEach(([a, k]) => [0, 1].forEach(end => {
+        let val = cut[a + end]; if (val == null) return; const dv = k === 2 ? zv(val) : val;
+        const n = [0, 0, 0]; n[k] = end ? -1 : 1; const p = [0, 0, 0]; p[k] = dv;
+        // three keeps points where n·p + c >= 0; root may be scaled, planes are in world space
+        planes.push(new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...toW(n)), new THREE.Vector3(...toW(p))));
+        const o1 = (k + 1) % 3, o2 = (k + 2) % 3, pad = B.r * .02, c4 = [[s.min[o1] - pad, s.min[o2] - pad], [s.max[o1] + pad, s.min[o2] - pad], [s.max[o1] + pad, s.max[o2] + pad], [s.min[o1] - pad, s.max[o2] + pad]];
+        for (let i = 0; i < 4; i++) { const A = [0, 0, 0], Bq = [0, 0, 0]; A[k] = Bq[k] = dv; [A[o1], A[o2]] = c4[i]; [Bq[o1], Bq[o2]] = c4[(i + 1) % 4]; v.push(...toW(A), ...toW(Bq)); }
+      }));
+      if (v.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+        cutLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xfa3899 })); helpers.add(cutLines); }
+      applyMaterials();
+    }
+
+    /* ---------- picking (probe + measure) ---------- */
+    const rc = new THREE.Raycaster(), ndc = new THREE.Vector2();
+    function pickAt(cx, cy) {
+      if (opt.pick) return opt.pick(cx, cy, api);
+      if (!renderer) return null; const r = renderer.domElement.getBoundingClientRect();
+      ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1); rc.setFromCamera(ndc, cam);
+      const hits = rc.intersectObjects(meshes().filter(m => m.material && (Array.isArray(m.material) || m.material.visible)), false);
+      for (const h of hits) {
+        if (planes.some(pl => pl.distanceToPoint(h.point) < 0)) continue;   // hidden by a section cut
+        const w = h.point, mp = fromW([w.x, w.y, w.z]); mp[2] = floorZ + (mp[2] - floorZ) / EX;
+        let slope = null; if (h.face) { const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); slope = Math.acos(Math.min(1, Math.abs(n.dot(UPW)))) * 180 / Math.PI; }
+        return { x: mp[0], y: mp[1], z: mp[2], slope, world: w.clone(), object: h.object };
+      }
+      return null;
+    }
+    let meas = false, mA = null, mB = null;
+    const measEl = hud.querySelector('.vz-meas');
+    function updateMeasure() {
+      [markA, markB, measLine].forEach(o => { if (o) { helpers.remove(o); o.geometry.dispose(); o.material.dispose(); } }); markA = markB = measLine = null;
+      const mk = p => { const m = new THREE.Mesh(new THREE.SphereGeometry(B.r * .008, 16, 12), new THREE.MeshBasicMaterial({ color: 0xfa9938, depthTest: false }));
+        m.position.set(...toW([p.x, p.y, zv(p.z)])); m.renderOrder = 5; helpers.add(m); return m; };
+      if (mA) markA = mk(mA); if (mB) markB = mk(mB);
+      if (mA && mB) { const g = new THREE.BufferGeometry().setFromPoints([markA.position, markB.position]);
+        measLine = new THREE.Line(g, new THREE.LineDashedMaterial({ color: 0xfa9938, dashSize: B.r * .02, gapSize: B.r * .012, depthTest: false })); measLine.computeLineDistances(); measLine.renderOrder = 5; helpers.add(measLine);
+        const dx = mB.x - mA.x, dy = mB.y - mA.y, dz = mB.z - mA.z;
+        measEl.textContent = 'dist ' + L(Math.hypot(dx, dy, dz)) + ' · plan ' + L(Math.hypot(dx, dy)) + ' · ΔZ ' + L(dz) + (opt.formatLength ? '' : U); }
+      else measEl.textContent = meas ? (mA ? 'measure: click the second point' : 'measure: click the first point') : '';
+      dirty(2);
+    }
+
+    /* ---------- renderer, controls, render loop ---------- */
+    function makeControls() {
+      controls = new OC(cam, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = .08; controls.screenSpacePanning = true;
+      controls.autoRotate = autoRot; controls.autoRotateSpeed = 1.2; controls.maxPolarAngle = Math.PI * .98; controls.addEventListener('change', () => dirty(2)); applyNav(); setClip();
+    }
+    function setCam(isOrtho) {
+      if (!started) return; const to = isOrtho ? ortho : persp; if (cam === to) return;
+      const t = controls.target.clone(), dist = cam.position.distanceTo(t), dir = cam.position.clone().sub(t).normalize();
+      if (isOrtho) { orthoH = dist * Math.tan(persp.fov * Math.PI / 360) / Math.max(1e-6, cam.zoom || 1); ortho.zoom = 1; ortho.position.copy(t).addScaledVector(dir, Math.max(dist, B.r * 4)); fitOrtho(); }
+      else { const d = orthoH / ortho.zoom / Math.tan(persp.fov * Math.PI / 360); persp.position.copy(t).addScaledVector(dir, d); }
+      controls.dispose(); cam = to; makeControls(); controls.target.copy(t); cam.lookAt(t); controls.update();
+      badge.textContent = isOrtho ? 'orthographic' : 'perspective'; if (orthoB) orthoB.classList.toggle('on', isOrtho); dirty(4);
+    }
+    function gpuName(gl) { try { const x = gl.getExtension('WEBGL_debug_renderer_info'); return String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).replace(/^ANGLE \((.*)\)$/, '$1'); } catch (e) { return ''; } }
+    let GPU = '', lastSz = '';
+    function resize() {
+      dirty(4); if (!renderer) return; const r = stage.getBoundingClientRect(); if (!r.width || !r.height) return;
+      const pr = Math.max(.75, Math.min(2, devicePixelRatio || 1, Math.sqrt(PX_BUDGET / Math.max(1, r.width * r.height))));   // ≤ ~2.6 MP canvas
+      if (Math.abs(renderer.getPixelRatio() - pr) > .01) renderer.setPixelRatio(pr);
+      renderer.setSize(r.width, r.height, false); persp.aspect = r.width / r.height; persp.updateProjectionMatrix(); fitOrtho();
+      const sz = Math.round(r.width) + ' × ' + Math.round(r.height); if (sz !== lastSz) { if (lastSz) act('3D frame resized to ' + sz + ' px'); lastSz = sz; }
+    }
+    function buildRenderer() {
+      const cv = document.createElement('canvas'); cv.className = 'vz-gl';
+      renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: !!opt.preserveDrawingBuffer });
+      renderer.setClearColor(0x000000, 0); renderer.localClippingEnabled = true;
+      if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace || 'srgb';   // r152+: colour-managed, hex colours show as authored (r128 keeps its linear default for the same result)
+      GPU = gpuName(renderer.getContext()); stage.prepend(cv);
+      cv.addEventListener('webglcontextlost', onLost, false); cv.addEventListener('webglcontextrestored', onRestored, false);
+      makeControls(); resize();
+      let last = performance.now(); drawnOnce = false;
+      renderer.setAnimationLoop(now => {
+        if (failed) return;
+        try {
+          last = now; stepTurn(now); const moved = controls.update();
+          if (opt.onFrame) opt.onFrame(api, now);
+          if ((moved || tw || autoRot || dirtyFrames > 0 || !drawnOnce) && onScreen) { renderer.render(scene, cam); if (M.cube) drawCube(); if (dirtyFrames > 0) dirtyFrames--; drawnOnce = true; }
+        } catch (e) { fail('Drawing the model failed.', e); }
+      });
+      cv.addEventListener('dblclick', () => view('fit'));
+      let down = null;
+      cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; stage.focus({ preventScroll: true }); });
+      cv.addEventListener('pointerup', e => { if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4; down = null;
+        if (moved || !meas || e.button !== 0) return; const p = pickAt(e.clientX, e.clientY); if (!p) return;
+        if (!mA || mB) { mA = p; mB = null; } else mB = p; updateMeasure(); });
+      let pend = false;
+      if (M.probe) cv.addEventListener('pointermove', e => { if (pend || e.buttons) return; pend = true; requestAnimationFrame(() => { pend = false;
+        const p = pickAt(e.clientX, e.clientY);
+        if (!p) { ['x', 'y', 'z', 's'].forEach(k => q('[data-p="' + k + '"]').textContent = '—'); return; }
+        q('[data-p="x"]').textContent = L(p.x); q('[data-p="y"]').textContent = L(p.y); q('[data-p="z"]').textContent = L(p.z);
+        q('[data-p="s"]').textContent = p.slope == null ? '—' : fmt(p.slope, 1) + '°'; }); });
+    }
+    function start() {
+      if (started) return; started = true;
+      try { buildRenderer(); } catch (e) { fail('The 3D view could not start. This browser may have 3D graphics (WebGL) turned off.', e); return; }
+      if (hasModel) { computeBounds(); setClip(); buildGrid(); view(opt.view || 'iso'); } else buildGrid();
+      setLight(); applyMaterials(); buildBox(); health();
+    }
+
+    /* ---------- failure + graphics resets ---------- */
+    function fail(msg, err) {
+      failed = true; console.error('[VZ viewer]', msg, err || '');
+      errBox.innerHTML = '<b>3D view stopped</b><div>' + esc(msg) + '</div>' + (err ? '<code>' + esc(String(err && (err.message || err))).slice(0, 300) + '</code>' : '') +
+        '<div class="vz-row"><button type="button" class="vz-btn" data-a="restart">restart viewer</button></div>';
+      errBox.hidden = false; errBox.querySelector('[data-a="restart"]').addEventListener('click', restart);
+    }
+    function teardown() {
+      try { if (renderer) { const cv = renderer.domElement; cv.removeEventListener('webglcontextlost', onLost); cv.removeEventListener('webglcontextrestored', onRestored);
+        renderer.setAnimationLoop(null); renderer.dispose(); cv.remove(); } } catch (e) {}
+      try { if (controls) controls.dispose(); } catch (e) {} renderer = controls = null;
+    }
+    function camState() { return controls ? { p: cam.position.clone(), t: controls.target.clone(), o: cam === ortho, z: cam.zoom, h: orthoH } : null; }
+    function camRestore(s) { if (!s) return; if (s.o) setCam(true); cam.position.copy(s.p); controls.target.copy(s.t); if (s.o) { orthoH = s.h; ortho.zoom = s.z; fitOrtho(); } cam.lookAt(s.t); controls.update(); dirty(4); }
+    function restart() { const s = camState(); teardown(); errBox.hidden = true; failed = false; started = false; if (cam === ortho) { cam = persp; } start(); camRestore(s); }
+    const T0 = performance.now(), ACT = [], LOSS = []; let lostTimer = 0;
+    const ago = ms => ms < 90e3 ? Math.round(ms / 1000) + ' s' : ms < 5400e3 ? Math.round(ms / 60e3) + ' min' : (ms / 3600e3).toFixed(1) + ' h';
+    function act(t) { ACT.push([performance.now(), t]); if (ACT.length > 16) ACT.shift(); }
+    function onLost(e) {
+      e.preventDefault(); const now = performance.now();
+      LOSS.push({ t: now, time: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }), up: ago(now - T0), hidden: document.hidden,
+        before: ACT.filter(a => now - a[0] < 120e3).slice(-4).map(a => ago(now - a[0]) + ' before: ' + a[1]), fix: '' });
+      act('graphics reset by the browser');
+      if (LOSS.filter(l => now - l.t < 120e3).length >= 3) { clearTimeout(lostTimer); health();
+        fail('The browser reset the 3D graphics three times in two minutes, so the viewer stopped retrying. Closing other 3D or video tabs usually helps.'); return; }
+      gnote.textContent = 'Graphics reset by the browser — reconnecting…'; gnote.classList.add('on'); health();
+      clearTimeout(lostTimer); lostTimer = setTimeout(() => recover('rebuilt with a new context'), 2500);
+    }
+    function onRestored() { clearTimeout(lostTimer); recover('restored by the browser'); }
+    function recover(how) { restart(); const l = LOSS[LOSS.length - 1]; if (l) l.fix = how; act('3D view ' + how); gnote.classList.remove('on'); health(); }
+    let hStat = null;
+    function gpuMB() { let b = 0; scene.traverse(o => { const g = o.geometry; if (!g || !g.attributes) return; Object.values(g.attributes).forEach(a => { if (a.array) b += a.array.byteLength; }); if (g.index) b += g.index.array.byteLength; }); return b / 1e6; }
+    function health() {
+      if (!hStat) return; const mp = renderer ? renderer.domElement.width * renderer.domElement.height / 1e6 : 0;
+      hStat.innerHTML = 'graphics <b>' + esc(GPU || '—') + '</b><br>3D canvas <b>' + mp.toFixed(1) + ' MP</b> · mesh about <b>' + gpuMB().toFixed(1) + ' MB</b>' +
+        '<br>three.js <b>r' + REV + '</b> · page open <b>' + ago(performance.now() - T0) + '</b> · graphics resets <b>' + LOSS.length + '</b>' +
+        (LOSS.length ? '<div class="vz-glog">' + LOSS.slice(-6).reverse().map(l => '<div><b>' + l.time + '</b> after ' + l.up + (l.hidden ? ', <span class="vz-warn">tab in the background</span>' : '') +
+          (l.fix ? ' → ' + esc(l.fix) : '') + '<br>' + esc(l.before.length ? l.before.join(' · ') : 'nothing happened on this page in the 2 minutes before') + '</div>').join('') + '</div>' : '');
+    }
+    document.addEventListener('visibilitychange', () => act(document.hidden ? 'tab hidden' : 'tab shown again'));
+
+    /* ---------- view cube ---------- */
+    const cubeC = el('canvas', 'vz-cube'), cctx = cubeC.getContext('2d'); if (M.cube) { stage.append(cubeC); attachTip(cubeC, 'view cube'); } else badge.style.right = '10px';
+    function applyDir(d) { if (!controls) return; const t = controls.target, dist = cam.position.distanceTo(t), w = toW(d); cam.position.set(t.x + w[0] * dist, t.y + w[1] * dist, t.z + w[2] * dist); cam.lookAt(t); dirty(2); }
+    function turnTo(d) { const to = V3.norm(Math.abs(d[2]) > .999 ? [0, -0.002, Math.sign(d[2])] : d); tw = { from: camDir(), to, t0: performance.now() }; }
+    function stepTurn(now) { if (!tw) return; const t = Math.min(1, (now - tw.t0) / 380), e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      applyDir(V3.norm(tw.from.map((v, k) => v + (tw.to[k] - v) * e))); if (t >= 1) tw = null; }
+    const CF = [{ n: [0, 0, 1], l: 'TOP', v: [4, 5, 6, 7] }, { n: [0, 0, -1], l: 'BOTTOM', v: [3, 2, 1, 0] }, { n: [0, -1, 0], l: 'FRONT', v: [0, 1, 5, 4] },
+      { n: [0, 1, 0], l: 'BACK', v: [2, 3, 7, 6] }, { n: [1, 0, 0], l: 'RIGHT', v: [1, 2, 6, 5] }, { n: [-1, 0, 0], l: 'LEFT', v: [3, 0, 4, 7] }];
+    const CV = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
+    let cubeHit = [], cubeHover = null, cdrag = null;
+    function drawCube() {
+      const dpr = Math.min(2, devicePixelRatio || 1), S = 104; if (cubeC.width !== S * dpr) cubeC.width = cubeC.height = S * dpr;
+      const d = camDir(), f = d.map(v => -v); let r = V3.cross(f, [0, 0, 1]); if (Math.hypot(...r) < 1e-4) r = [1, 0, 0]; r = V3.norm(r); const u = V3.cross(r, f);
+      const sc = 27 * dpr, c0 = S * dpr / 2, P = p => [c0 + V3.dot(p, r) * sc, c0 - V3.dot(p, u) * sc];
+      cctx.clearRect(0, 0, cubeC.width, cubeC.height); cubeHit = [];
+      CF.map(F => ({ F, k: V3.dot(F.n, d) })).filter(o => o.k > .02).sort((a, b) => a.k - b.k).forEach(({ F, k }) => {
+        const pts = F.v.map(i => P(CV[i])), hot = cubeHover && cubeHover.t === 'f' && cubeHover.F === F;
+        cctx.beginPath(); pts.forEach((p, i) => i ? cctx.lineTo(...p) : cctx.moveTo(...p)); cctx.closePath();
+        const lum = Math.round(28 + 34 * k); cctx.fillStyle = hot ? 'rgba(0,229,255,.55)' : 'rgb(' + lum + ',' + (lum + 4) + ',' + (lum + 12) + ')'; cctx.fill();
+        cctx.strokeStyle = 'rgba(0,229,255,.55)'; cctx.lineWidth = dpr; cctx.stroke();
+        if (k > .25) { const m = pts.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
+          cctx.fillStyle = hot ? '#0d0d0f' : 'rgba(232,232,236,' + (.35 + .65 * k) + ')'; cctx.font = '600 ' + (9.5 * dpr) + 'px "JetBrains Mono",monospace'; cctx.textAlign = 'center'; cctx.textBaseline = 'middle'; cctx.fillText(F.l, m[0], m[1]); }
+        cubeHit.push({ t: 'f', F, q: pts }); });
+      CV.forEach(v => { if (V3.dot(V3.norm(v), d) <= .12) return; const p = P(v), hot = cubeHover && cubeHover.t === 'c' && cubeHover.v === v;
+        cctx.beginPath(); cctx.arc(p[0], p[1], (hot ? 5 : 3.2) * dpr, 0, 7); cctx.fillStyle = hot ? '#00e5ff' : 'rgba(0,229,255,.7)'; cctx.fill(); cubeHit.push({ t: 'c', v, p }); });
+      const o = [13 * dpr, S * dpr - 13 * dpr];   // X / Y / Z triad (model frame: Z is up)
+      [[[1, 0, 0], '#e0443e', 'X'], [[0, 1, 0], '#3fbf4a', 'Y'], [[0, 0, 1], '#3a7bff', 'Z']].forEach(([a, col, lb]) => {
+        const e = [o[0] + V3.dot(a, r) * 10 * dpr, o[1] - V3.dot(a, u) * 10 * dpr]; cctx.strokeStyle = col; cctx.lineWidth = 1.6 * dpr;
+        cctx.beginPath(); cctx.moveTo(...o); cctx.lineTo(...e); cctx.stroke(); cctx.fillStyle = col; cctx.font = (8 * dpr) + 'px "JetBrains Mono",monospace'; cctx.fillText(lb, e[0] + (e[0] - o[0]) * .35, e[1] + (e[1] - o[1]) * .35); });
+    }
+    function cubeAt(e) {
+      const b = cubeC.getBoundingClientRect(), dpr = cubeC.width / b.width, x = (e.clientX - b.left) * dpr, y = (e.clientY - b.top) * dpr;
+      for (let i = cubeHit.length - 1; i >= 0; i--) { const h = cubeHit[i]; if (h.t === 'c' && Math.hypot(x - h.p[0], y - h.p[1]) < 7 * dpr) return h; }
+      for (let i = cubeHit.length - 1; i >= 0; i--) { const h = cubeHit[i]; if (h.t !== 'f') continue; let inside = false;
+        for (let a = 0, b2 = 3; a < 4; b2 = a++) { const [xi, yi] = h.q[a], [xj, yj] = h.q[b2]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; }
+        if (inside) return h; }
+      return null;
+    }
+    cubeC.addEventListener('pointermove', e => { dirty(2); if (cdrag) { const dx = e.clientX - cdrag.x, dy = e.clientY - cdrag.y;
+        if (!cdrag.moved && Math.hypot(dx, dy) < 4) return; cdrag.moved = true; cdrag.x = e.clientX; cdrag.y = e.clientY; cubeC.style.cursor = 'grabbing';
+        const d = camDir(); let az = Math.atan2(d[1], d[0]), elv = Math.asin(Math.max(-1, Math.min(1, d[2])));
+        az -= dx * .012; elv = Math.max(-Math.PI / 2 + .01, Math.min(Math.PI / 2 - .01, elv + dy * .012)); applyDir([Math.cos(elv) * Math.cos(az), Math.cos(elv) * Math.sin(az), Math.sin(elv)]); return; }
+      cubeHover = cubeAt(e); cubeC.style.cursor = cubeHover ? 'pointer' : 'grab'; });
+    cubeC.addEventListener('pointerleave', () => { cubeHover = null; dirty(2); });
+    cubeC.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); cdrag = { x: e.clientX, y: e.clientY, moved: false }; cubeC.setPointerCapture(e.pointerId); tw = null; });
+    const cubeUp = e => { if (!cdrag) return; const was = cdrag.moved; cdrag = null; cubeC.style.cursor = 'pointer';
+      if (!was && e.type === 'pointerup') { const h = cubeAt(e); if (h) turnTo(h.t === 'f' ? h.F.n : V3.norm(h.v)); } };
+    cubeC.addEventListener('pointerup', cubeUp); cubeC.addEventListener('pointercancel', cubeUp);
+
+    /* ---------- zoom region: button, Z, or Alt/Option + drag ---------- */
+    const zrBox = el('div', 'vz-zrect'); stage.append(zrBox);
+    let zrMode = false, zr = null, zrB = null;
+    /* ---------- navigation: drag orbit/pan, zoom +/−, how-to-move list, hint line ---------- */
+    const NAVKEY = opt.navKey || 'vz.nav', navBs = []; let helpB = null, helpPop = null;
+    let nav = opt.nav || (() => { try { return localStorage.getItem(NAVKEY) || 'orbit'; } catch (e) { return 'orbit'; } })();
+    // what a left-drag on empty space does; Shift-drag does the other (OrbitControls), right-drag always pans
+    function applyNav() { if (!controls) return; const pan = nav === 'pan' || controls.enableRotate === false;
+      controls.mouseButtons.LEFT = pan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; if (controls.touches) controls.touches.ONE = pan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE; }
+    function setNav(m, quiet) { nav = m === 'pan' ? 'pan' : 'orbit'; navBs.forEach(b => b.classList.toggle('on', b.dataset.nav === nav)); applyNav(); setHint();
+      if (!quiet) { try { localStorage.setItem(NAVKEY, nav); } catch (e) {} act('drag mode ' + nav); } }
+    const zoomMult = e => e.shiftKey ? .25 : e.altKey ? 3 : 1;   // Shift fine, Option/Alt big
+    // f < 1 zooms in, f > 1 zooms out, toward the orbit centre
+    function zoomBy(f) { if (!started || !controls) return; const t = controls.target;
+      if (cam === ortho) { ortho.zoom = Math.min(200, Math.max(.02, ortho.zoom / f)); ortho.updateProjectionMatrix(); }
+      else { const off = cam.position.clone().sub(t), d = Math.min(controls.maxDistance, Math.max(controls.minDistance, off.length() * f)); cam.position.copy(t).addScaledVector(off.normalize(), d); }
+      controls.update(); dirty(4); }
+    function setHint() { if (!M.hint) return; hint.innerHTML = (opt.hint || ((nav === 'pan' ? 'drag empty space to pan · Shift-drag to orbit' : 'drag empty space to orbit · right-drag or Shift-drag to pan') +
+      ' · scroll or pinch to zoom · double-click to fit')) + (M.help ? ' · <b>? how to move</b> lists every control' : ''); }
+    function navHelp() { const r = (k, d) => '<div class="vz-hrow"><span class="vz-hk">' + k + '</span><span>' + d + '</span></div>', h = t => '<div class="vz-hh">' + t + '</div>';
+      const o = [h('Turn (orbit)'), r('drag empty space', 'turns the model (with <b>orbit</b> on)'), r('Shift + drag', 'turns the model (with <b>pan</b> on)'), r('one-finger drag', 'on a touch screen, follows the drag choice')];
+      if (M.cube) o.push(r('view cube', 'click a face or corner dot to look from there; drag it to turn'));
+      if (M.autoRotate) o.push(r('auto-rotate · R', 'slowly turns the model'));
+      o.push(h('Slide (pan)'), r('right-drag', 'slides the view'), r('Shift + drag', 'slides the view (with <b>orbit</b> on)'), r('drag empty space', 'slides the view (with <b>pan</b> on)'), r('two-finger drag', 'on a touch screen, slides the view'));
+      o.push(h('Zoom'), r('scroll · pinch', 'zooms in and out; a trackpad\'s two-finger swipe does too'));
+      if (M.zoomButtons) o.push(r('zoom + / zoom − · + / − keys', 'same, by button or key; hold the button to keep going'), r('Shift · Option (Alt)', 'add to a zoom button or key: Shift is fine (¼), Option is fast (3×)'));
+      if (M.zoomRegion) o.push(r('zoom region · Z', 'drag a box to zoom to it; Option (Alt) + drag does it too'));
+      o.push(r('fit · F', 'frames the whole model; double-click the view does too'));
+      if (M.views || M.ortho) { o.push(h('Views')); if (M.views) o.push(r('1 – 4', 'iso, top, front, right')); if (M.ortho) o.push(r('O', 'perspective or orthographic')); }
+      if (M.maximize) o.push(r('maximize · X', 'fills the window; Esc leaves'));
+      (opt.helpRows || []).forEach(x => { if (x.length === 1) o.push(h(esc(x[0]))); else o.push(r(esc(x[0]), esc(x[1]))); });
+      o.push('<div class="vz-hnote">Keys work after you click inside the 3D view, and never while you\'re typing in a field. Esc closes this list.</div>'); return o.join(''); }
+    setHint();
+    // Safari sends trackpad pinch as gesture events, not ctrl + wheel: turn them into zoom too
+    let gScale = 1; stage.addEventListener('gesturestart', e => { e.preventDefault(); gScale = e.scale || 1; });
+    stage.addEventListener('gesturechange', e => { e.preventDefault(); const s = e.scale || 1; zoomBy(gScale / s); gScale = s; });
+    stage.addEventListener('gestureend', e => e.preventDefault());
+    function setZR(v) { zrMode = v; if (zrB) zrB.classList.toggle('on', v); stage.classList.toggle('zooming', v); if (!v) { zr = null; zrBox.style.display = 'none'; } }
+    function zoomToBox(x0, y0, x1, y1) {
+      const sr = stage.getBoundingClientRect(), bw = Math.abs(x1 - x0), bh = Math.abs(y1 - y0); if (bw < 8 || bh < 8 || !controls) return;
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, ratio = Math.max(.03, Math.max(bw / sr.width, bh / sr.height));
+      const hit = pickAt(cx, cy); let T;
+      if (hit && hit.world) T = hit.world.clone();
+      else { const r = renderer.domElement.getBoundingClientRect(); ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1); rc.setFromCamera(ndc, cam);
+        const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(cam.getWorldDirection(new THREE.Vector3()), controls.target); T = new THREE.Vector3(); if (!rc.ray.intersectPlane(pl, T)) return; }
+      const dir = cam.position.clone().sub(controls.target).normalize();
+      if (cam === ortho) { const dist = cam.position.distanceTo(controls.target); ortho.zoom = Math.min(200, ortho.zoom / ratio); ortho.updateProjectionMatrix(); controls.target.copy(T); cam.position.copy(T).addScaledVector(dir, dist); }
+      else { const dist = Math.max(B.r * .02, cam.position.distanceTo(T) * ratio); controls.target.copy(T); cam.position.copy(T).addScaledVector(dir, dist); }
+      cam.lookAt(T); controls.update(); dirty(4);
+    }
+    if (M.zoomRegion) {
+      stage.addEventListener('pointerdown', e => {
+        if (!(zrMode || e.altKey) || e.button !== 0 || e.target === cubeC || e.target.closest('.vz-err')) return;
+        e.preventDefault(); e.stopPropagation(); zr = { x: e.clientX, y: e.clientY, id: e.pointerId }; stage.setPointerCapture(e.pointerId); }, true);
+      stage.addEventListener('pointermove', e => { if (!zr || e.pointerId !== zr.id) return; e.stopPropagation(); const sr = stage.getBoundingClientRect();
+        Object.assign(zrBox.style, { display: 'block', left: Math.min(zr.x, e.clientX) - sr.left + 'px', top: Math.min(zr.y, e.clientY) - sr.top + 'px', width: Math.abs(e.clientX - zr.x) + 'px', height: Math.abs(e.clientY - zr.y) + 'px' }); }, true);
+      const zrEnd = e => { if (!zr || e.pointerId !== zr.id) return; e.stopPropagation(); const a = zr; zr = null; zrBox.style.display = 'none';
+        if (e.type === 'pointerup' && started) { zoomToBox(a.x, a.y, e.clientX, e.clientY); if (zrMode) setZR(false); } };
+      stage.addEventListener('pointerup', zrEnd, true); stage.addEventListener('pointercancel', zrEnd, true);
+      const altCur = e => stage.classList.toggle('alt-zoom', !!e.altKey); addEventListener('keydown', altCur); addEventListener('keyup', altCur); stage.addEventListener('pointermove', altCur);
+      addEventListener('blur', () => stage.classList.remove('alt-zoom'));
+    }
+
+    /* ---------- bars ---------- */
+    const KEYS = {}; let orthoB = null, rotB = null, maxB = null, wfB = null, soB = null, grB = null, bxB = null, meB = null;
+    function setMax(on) { host.classList.toggle('max', on); document.body.classList.toggle('vz-maxed', on); if (maxB) maxB.classList.toggle('on', on); act(on ? 'maximized' : 'left maximize'); setTimeout(resize, 30); }
+    const vb = bars.view;
+    if (M.views || M.ortho || M.autoRotate || M.zoomRegion || M.maximize) vb.append(el('span', 'vz-bar-lbl', 'View'));
+    let r1 = row(vb);
+    if (M.views) { [['iso', '1'], ['top', '2'], ['front', '3'], ['right', '4'], ['fit', 'F']].forEach(([n, k]) => { btn(r1, n, k, () => view(n)); KEYS[k.toLowerCase()] = () => view(n); }); }
+    r1 = row(vb);
+    if (M.ortho) { orthoB = btn(r1, 'ortho', 'O', () => setCam(cam !== ortho)); KEYS.o = () => orthoB.click(); }
+    if (M.autoRotate) { rotB = btn(r1, 'auto-rotate', 'R', () => { autoRot = !autoRot; if (controls) controls.autoRotate = autoRot; rotB.classList.toggle('on', autoRot); dirty(2); }); KEYS.r = () => rotB.click(); }
+    if (M.zoomRegion) { zrB = btn(r1, 'zoom region', 'Z', () => setZR(!zrMode)); KEYS.z = () => zrB.click(); }
+    if (M.nav) { const r = row(vb); r.classList.add('vz-seg'); const cap = el('span', 'vz-cap', 'drag'); attachTip(cap, 'drag'); r.append(cap);
+      ['orbit', 'pan'].forEach(m => { const b = btn(r, m, '', () => setNav(m)); b.dataset.nav = m; navBs.push(b); }); setNav(nav, true); }
+    if (M.zoomButtons) { const r = row(vb); [['zoom +', 1 / 1.15], ['zoom −', 1.15]].forEach(([n, f]) => { const b = btn(r, n, '', () => {}); let t = null;
+        const stop = () => { clearInterval(t); t = null; };
+        b.addEventListener('pointerdown', e => { if (e.button !== 0) return; const m = zoomMult(e); zoomBy(Math.pow(f, m)); stop(); t = setInterval(() => zoomBy(Math.pow(f, m * .5)), 90); });
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop)); }); }
+    if (M.help) { const w = el('div', 'vz-helpw'); helpB = btn(w, '? how to move', '', e => { e.stopPropagation(); helpPop.hidden = !helpPop.hidden; }, 'how to move');
+      helpB.setAttribute('aria-haspopup', 'true'); helpPop = el('div', 'vz-helppop', navHelp()); helpPop.hidden = true; w.append(helpPop); vb.append(w);
+      helpPop.addEventListener('click', e => e.stopPropagation()); document.addEventListener('click', e => { if (!w.contains(e.target)) helpPop.hidden = true; });
+      KEYS['?'] = () => helpB.click(); }
+    if (M.maximize) { maxB = btn(vb, 'maximize', 'X', () => setMax(!host.classList.contains('max'))); maxB.classList.add('vz-push'); KEYS.x = () => maxB.click();
+      maxB.addEventListener('animationend', () => maxB.classList.remove('vz-flash')); }
+
+    const db = bars.display;
+    if (M.shading || M.wireframe || M.solid || M.grid || M.box || M.exaggerate) db.append(el('span', 'vz-bar-lbl', 'Display'));
+    let modeSel = null, surfSel = null;
+    if (M.shading) { modeSel = select(db, 'shading', (opt.shadingModes || [['model', 'Model colours'], ['clay', 'Clay'], ['normals', 'Normals'], ['xray', 'X-ray']]), 'model', v => setMode(v)); }
+    r1 = row(db);
+    if (M.wireframe) { wfB = btn(r1, 'wireframe', 'W', () => { wireOn = !wireOn; wfB.classList.toggle('on', wireOn); buildWire(); }); KEYS.w = () => wfB.click();
+      const ws = select(r1, '', [['edges', 'feature edges'], ['all', 'every triangle']], 'edges', v => { wireAll = v === 'all'; if (wireOn) buildWire(); }); attachTip(ws, '', ['Wireframe density', 'Feature edges draws only the creases and outlines; every triangle draws the whole mesh (heavier).', '']); }
+    if (M.solid) { soB = btn(r1, 'solid', 'H', () => { solidOn = !solidOn; soB.classList.toggle('on', solidOn); applyMaterials(); }); soB.classList.add('on'); KEYS.h = () => soB.click();
+      surfSel = select(r1, '', [['smooth', 'smooth'], ['flat', 'flat']], 'smooth', v => { flat = v === 'flat'; applyMaterials(); }); attachTip(surfSel, 'surface'); }
+    r1 = row(db);
+    if (M.box) { bxB = btn(r1, opt.boxLabel || 'box', 'S', () => { boxOn = !boxOn; bxB.classList.toggle('on', boxOn); buildBox(); }, 'box'); bxB.classList.toggle('on', boxOn); KEYS.s = () => bxB.click();
+      if (opt.boxLabel) attachTip(bxB, '', [opt.boxLabel.replace(/^./, c => c.toUpperCase()), opt.boxTip || TIPS.box[1], 'S']); }
+    if (M.grid) { grB = btn(r1, 'grid + axes', 'G', () => { gridOn = !gridOn; grB.classList.toggle('on', gridOn); if (grid) grid.visible = axes.visible = gridOn; dirty(2); }); grB.classList.add('on'); KEYS.g = () => grB.click(); }
+    else axes.visible = false;
+    if (M.exaggerate) range(db, 'Z exaggerate', .5, 3, .1, 1, '×', v => { EX = v; applyEx(); });
+
+    const lb = bars.light; let lAz, lEl, lIn;
+    function setLight() { const az = (lAz ? +lAz.value : 315) * Math.PI / 180, elv = (lEl ? +lEl.value : 38) * Math.PI / 180;
+      const d = toW([Math.cos(elv) * Math.sin(az), Math.cos(elv) * Math.cos(az), Math.sin(elv)]), c = centerW();
+      key.position.set(c.x + d[0] * B.r * 4, c.y + d[1] * B.r * 4, c.z + d[2] * B.r * 4); key.target.position.copy(c); key.intensity = (lIn ? +lIn.value : .9) * LK; dirty(3); }
+    if (M.light) { lb.append(el('span', 'vz-bar-lbl', 'Light'));
+      lAz = range(lb, 'azimuth', 0, 360, 1, 315, '°', setLight); lEl = range(lb, 'elevation', 5, 90, 1, 38, '°', setLight); lIn = range(lb, 'intensity', 0, 2, .05, .9, '', setLight); }
+
+    const sb = bars.section, cutIn = {};
+    function rangeCuts() { const st = nice(Math.max(...B.s, 1e-6) / 200);
+      CUTAX.forEach(a => { const k = 'xyz'.indexOf(a); [0, 1].forEach(end => { const i = cutIn[a + end]; if (!i) return;
+        i.min = Math.floor(B.min[k] / st) * st; i.step = st; i.setVal(end ? Math.ceil(B.max[k] / st) * st : i.min, Math.ceil(B.max[k] / st) * st); i.min = Math.floor(B.min[k] / st) * st; }); }); }
+    function resetCuts() { Object.keys(cut).forEach(k => cut[k] = null); rangeCuts(); updateCuts(); }
+    if (M.section) { sb.append(el('span', 'vz-bar-lbl', 'Section cut')); attachTip(sb.lastChild, 'section cut');
+      CUTAX.forEach(a => [0, 1].forEach(end => { const lbl = a.toUpperCase() + (end ? ' to' : ' from');
+        const i = range(sb, lbl, 0, 1, .01, end ? 1 : 0, U, v => { const k = 'xyz'.indexOf(a), lo = B.min[k], hi = B.max[k];
+          cut[a + end] = end ? (v >= hi - 1e-9 ? null : v) : (v <= lo + 1e-9 ? null : v); updateCuts(); }, 'section cut');
+        cutIn[a + end] = i; }));
+      btn(row(sb), 'reset', '', resetCuts, 'section cut'); }
+
+    /* ---------- side panel ---------- */
+    let mStat = null, exStat = null;
+    if (opt.panel !== false && (M.measure || M.stats)) { const g = grp(opt.measureTitle || 'Measure & model');
+      if (M.measure) { const r = row(g); meB = btn(r, 'measure', 'M', () => { meas = !meas; meB.classList.toggle('on', meas); stage.classList.toggle('measuring', meas); if (!meas) mA = mB = null; updateMeasure(); }); KEYS.m = () => meB.click();
+        btn(r, 'clear', '', () => { mA = mB = null; updateMeasure(); }, 'measure'); }
+      if (M.stats) { mStat = el('div', 'vz-stats'); g.append(mStat); }
+    } else if (M.measure) { const r = row(bars.view); if (maxB) bars.view.insertBefore(r, maxB); meB = btn(r, 'measure', 'M', () => { meas = !meas; meB.classList.toggle('on', meas); stage.classList.toggle('measuring', meas); if (!meas) mA = mB = null; updateMeasure(); }); KEYS.m = () => meB.click(); }
+    function stats() {
+      if (!mStat) return; if (!hasModel) { mStat.textContent = 'no model yet'; return; }
+      let tris = 0, verts = 0; meshes().forEach(m => { const g = m.geometry; if (!g || !g.attributes.position) return; const n = g.attributes.position.count, k = m.isInstancedMesh ? m.count : 1; verts += n * k; tris += (g.index ? g.index.count / 3 : n / 3) * k; });
+      mStat.innerHTML = 'size <b>' + fmt(B.s[0], 1) + ' × ' + fmt(B.s[1], 1) + ' × ' + fmt(B.s[2], 1) + U + '</b> (X × Y × Z)' + (UNITS === 'mm' ? '<br>&nbsp;&nbsp;= ' + B.s.map(v => (v / 25.4).toFixed(2) + '″').join(' × ') : '') +
+        '<br>from <b>' + B.min.map(v => fmt(v, 1)).join(', ') + '</b> to <b>' + B.max.map(v => fmt(v, 1)).join(', ') + '</b>' +
+        '<br>meshes <b>' + meshes().length + '</b> · triangles <b>' + Math.round(tris).toLocaleString() + '</b> · vertices <b>' + verts.toLocaleString() + '</b>';
+    }
+    if (opt.panel !== false && M.exportStl) { const g = grp('Export model'); const r = row(g); const eb = btn(r, 'export STL', '', () => exportSTL(), 'export'); eb.classList.add('vz-primary');
+      exStat = el('div', 'vz-note', 'Binary STL of the visible model, Z-up, at true scale (' + (UNITS || 'model units') + ').'); g.append(exStat); }
+    if (opt.panel !== false && M.health) { const g = grp('3D health'); hStat = el('div', 'vz-stats'); g.append(hStat);
+      g.append(el('div', 'vz-note', 'The browser can take the 3D graphics away at any time (low graphics memory, too many 3D tabs, a graphics switch or driver reset). The viewer then rebuilds itself and logs what happened just before.'));
+      setInterval(() => { if (!g.hidden) health(); }, 5000); }
+
+    function exportSTL(name) {
+      const tris = [], inv = new THREE.Matrix4().copy(root.matrixWorld).invert ? new THREE.Matrix4().copy(root.matrixWorld).invert() : new THREE.Matrix4().getInverse(root.matrixWorld);
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), mtx = new THREE.Matrix4(), inst = new THREE.Matrix4();
+      meshes().forEach(o => { const g = o.geometry; if (!g || !g.attributes.position || (o.material && !Array.isArray(o.material) && !o.material.visible)) return;
+        const P = g.attributes.position, I = g.index, n = I ? I.count : P.count, cnt = o.isInstancedMesh ? o.count : 1;
+        for (let k = 0; k < cnt; k++) { mtx.multiplyMatrices(inv, o.matrixWorld); if (o.isInstancedMesh) { o.getMatrixAt(k, inst); mtx.multiply(inst); }
+          for (let t = 0; t + 2 < n; t += 3) { const i0 = I ? I.getX(t) : t, i1 = I ? I.getX(t + 1) : t + 1, i2 = I ? I.getX(t + 2) : t + 2;
+            a.fromBufferAttribute(P, i0).applyMatrix4(mtx); b.fromBufferAttribute(P, i1).applyMatrix4(mtx); c.fromBufferAttribute(P, i2).applyMatrix4(mtx);
+            tris.push(fromW([a.x, a.y, a.z]), fromW([b.x, b.y, b.z]), fromW([c.x, c.y, c.z])); } } });
+      const nt = tris.length / 3, buf = new ArrayBuffer(84 + nt * 50), dv = new DataView(buf);
+      const head = 'VZ 3D Visualizer STL, Z-up, ' + (UNITS || 'units'); for (let i = 0; i < Math.min(80, head.length); i++) dv.setUint8(i, head.charCodeAt(i)); dv.setUint32(80, nt, true);
+      for (let t = 0; t < nt; t++) { const p = tris.slice(3 * t, 3 * t + 3), n = V3.norm(V3.cross(V3.sub(p[1], p[0]), V3.sub(p[2], p[0]))), o = 84 + t * 50;
+        [n, p[0], p[1], p[2]].forEach((v, j) => v.forEach((x, m) => dv.setFloat32(o + j * 12 + m * 4, x || 0, true))); }
+      const blob = new Blob([buf], { type: 'model/stl' }), file = (name || opt.fileName || 'model') + '.stl';
+      if (opt.save) opt.save(blob, file); else { const u = URL.createObjectURL(blob), x = el('a'); x.href = u; x.download = file; document.body.append(x); x.click(); x.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
+      if (exStat) exStat.innerHTML = 'Saved <b>' + esc(file) + '</b>: ' + nt.toLocaleString() + ' triangles, ' + (buf.byteLength / 1e6).toFixed(1) + ' MB.';
+      return blob;
+    }
+
+    /* ---------- shading modes + legend ---------- */
+    function setMode(m) { mode = m; if (modeSel && modeSel.value !== m) modeSel.value = m; legend.style.display = 'none';
+      if (opt.onShading && opt.onShading(m, api) === true) { dirty(3); return; } applyMaterials(); }
+    function setLegend(title, gradient, lo, hi) { if (!title) { legend.style.display = 'none'; return; } legend.style.display = 'block';
+      legend.innerHTML = esc(title) + '<div class="bar" style="background:' + esc(gradient) + '"></div><div class="ends"><span>' + esc(lo) + '</span><span>' + esc(hi) + '</span></div>'; }
+
+    /* ---------- hot keys: only while the viewer has focus ---------- */
+    stage.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey) return;
+      if (M.zoomButtons && /^(Equal|Minus|NumpadAdd|NumpadSubtract)$/.test(e.code)) { e.preventDefault(); e.stopPropagation(); zoomBy(Math.pow(/Minus|Subtract/.test(e.code) ? 1.15 : 1 / 1.15, zoomMult(e))); return; }
+      if (e.altKey) return; const k = e.key.toLowerCase();
+      const fn = k === 'escape' ? () => { if (helpPop && !helpPop.hidden) helpPop.hidden = true; else if (zrMode) setZR(false); else if (host.classList.contains('max')) setMax(false); else if (meas && meB) meB.click(); } : KEYS[k];
+      if (fn) { e.preventDefault(); e.stopPropagation(); if (started) fn(); }
+    });
+    addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (helpPop && !helpPop.hidden) { helpPop.hidden = true; return; } if (host.classList.contains('max')) setMax(false); });
+    host.addEventListener('mouseover', e => { const n = e.target.closest('[data-tip]'); if (!n || !host.contains(n) || n === tipFor) return; clearTimeout(tipT); tipT = setTimeout(() => showTip(n), 300); });
+    host.addEventListener('mouseout', e => { const n = e.target.closest('[data-tip]'); if (n && !n.contains(e.relatedTarget)) hideTip(); });
+    host.addEventListener('pointerdown', hideTip, true);
+    ['input', 'change', 'click', 'pointerup', 'pointerdown', 'keydown', 'wheel'].forEach(t => host.addEventListener(t, () => dirty(6), { passive: true, capture: true }));
+
+    /* ---------- lazy start + Maximize flash each time the viewer comes into view ---------- */
+    if (global.IntersectionObserver) new IntersectionObserver(es => { onScreen = es[es.length - 1].isIntersecting; if (onScreen) dirty(4); }).observe(stage);
+    let shown = false;
+    function flashMax() { if (!maxB) return; maxB.classList.remove('vz-flash'); void maxB.offsetWidth; maxB.classList.add('vz-flash'); }
+    new ResizeObserver(() => { const r = stage.getBoundingClientRect(), vis = r.width > 50 && r.height > 50;
+      if (vis) { start(); resize(); if (!shown && opt.flash !== false) setTimeout(flashMax, 250); } shown = vis; }).observe(stage);
+
+    /* ---------- model in / out ---------- */
+    let hasModel = false;
+    function setObject(obj, o2) {
+      o2 = o2 || {}; clear(true); if (obj) root.add(obj); return refresh({ refit: o2.refit !== false });
+    }
+    function clear(keep) { [...root.children].forEach(c => root.remove(c)); hasModel = false; mA = mB = null; if (!keep) refresh(); }
+    function refresh(o2) {
+      o2 = o2 || {}; const prevEX = EX; if (EX !== 1) { EX = 1; root.scale.set(1, 1, 1); root.position.set(0, 0, 0); }
+      root.updateMatrixWorld(true); hasModel = computeBounds(); floorZ = hasModel ? B.min[2] : 0; empty.classList.toggle('on', !hasModel);
+      if (prevEX !== 1) { EX = prevEX; applyEx(); computeBounds(); }
+      if (hasModel && started) { setClip(); buildGrid(); if (o2.refit) view(opt.view || 'iso'); }
+      if (o2.refit) resetCuts(); else updateCuts();
+      if (wireOn) buildWire(); else applyMaterials(); buildBox(); setLight(); updateMeasure(); stats(); health(); dirty(6);
+      if (opt.onModel) opt.onModel(api); return api;
+    }
+
+    const api = {
+      VERSION, THREE, scene, root, helpers, host, stage, bars, panel, modules: M,
+      get camera() { return cam; }, get renderer() { return renderer; }, get controls() { return controls; }, get bounds() { return B; },
+      setObject, add(obj) { root.add(obj); return refresh({ refit: !hasModel }); }, clear, refresh, view, fit: () => view('fit'),
+      setOrtho: setCam, setNav, get nav() { return nav; }, zoomBy, setMode, setLegend, setMaximized: setMax, flash: flashMax, dirty, pick: pickAt, exportSTL, health, toModel: fromW, toWorld: toW,
+      group: title => grp(title), ui: { row, button: btn, range, select, tip: attachTip },
+      addButton(barName, s) { const b = btn(row(bars[barName] || bars.display), s.label, s.key || '', () => { if (s.toggle) b.classList.toggle('on'); s.onClick && s.onClick(b.classList.contains('on'), api); dirty(3); });
+        if (s.tip) attachTip(b, '', [s.tip[0], s.tip[1], s.key || '']); if (s.key) KEYS[s.key.toLowerCase()] = () => b.click(); return b; },
+      addKey(k, fn) { KEYS[k.toLowerCase()] = fn; },
+      dispose() { teardown(); host.innerHTML = ''; host.classList.remove('vz', 'max', 'vz-nopanel'); document.body.classList.remove('vz-maxed'); },
+    };
+    if (opt.object) setObject(opt.object); else stats();
+    return api;
+  }
+
+  /* rows for the "Viewer controls and hot keys" table a dashboard puts under the viewer */
+  function controlsTable(modules, extraRows) {
+    const M = Object.assign({}, MODULES, modules || {}), pick = [['mouse', 1], ['orbit', M.nav], ['pan', M.nav], ['zoom +', M.zoomButtons], ['zoom −', M.zoomButtons], ['how to move', M.help], ['probe', M.probe], ['iso', M.views], ['top', M.views], ['front', M.views], ['right', M.views], ['fit', M.views],
+      ['view cube', M.cube], ['ortho', M.ortho], ['auto-rotate', M.autoRotate], ['zoom region', M.zoomRegion], ['maximize', M.maximize], ['shading', M.shading], ['surface', M.solid],
+      ['wireframe', M.wireframe], ['solid', M.solid], ['box', M.box], ['grid + axes', M.grid], ['Z exaggerate', M.exaggerate], ['azimuth', M.light], ['elevation', M.light], ['intensity', M.light],
+      ['section cut', M.section], ['measure', M.measure], ['export', M.exportStl], ['health', M.health]];
+    const rows = pick.filter(p => p[1]).map(p => TIPS[p[0]]).concat(extraRows || []);
+    const col = { Mouse: '#38dafa', View: '#38fa79', Display: '#dafa38', Light: '#fa9938', 'Section cut': '#fa3899', Measure: '#ea38fa', Export: '#3879fa' };
+    return '<table><thead><tr><th>Control</th><th>Group</th><th>What it does</th><th>Hot key</th></tr></thead><tbody>' +
+      rows.map(t => '<tr><td><strong>' + esc(t[0]) + '</strong></td><td><span class="tid" style="--tc:' + (col[t[3]] || '#38dafa') + '">' + esc(t[3] || '') + '</span></td><td>' + esc(t[1]) + '</td><td>' + esc(t[2] || '—') + '</td></tr>').join('') + '</tbody></table>';
+  }
+
+  global.VZ = { create, controlsTable, TIPS, MODULES, VERSION };
+})(typeof window !== 'undefined' ? window : this);

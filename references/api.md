@@ -1,0 +1,69 @@
+# VZ viewer: options and API
+
+`VZ.create(host, options)` builds the viewer inside `host` (an element or a CSS selector) and returns the viewer object `v`.
+The 3D scene starts the first time the frame is visible, so a viewer inside a collapsed dashboard section costs nothing until it is opened.
+
+## Options
+
+| Option | Default | What it does |
+|---|---|---|
+| `THREE`, `OrbitControls` | `window.THREE`, `THREE.OrbitControls` | Pass these on ES-module pages (three r152+). Classic pages that inline r128 can leave them out. |
+| `up` | `'z'` | `'z'` for CAD/CNC models (relief, STL from Fusion). `'y'` for three.js/glTF scenes (the room editor). Views, the cube, section cut, probe and STL export all follow it. |
+| `units` | `'mm'` | Label on readouts and sliders. `''` for none. |
+| `decimals` | `2` | Readout decimals. |
+| `formatLength` | none | `v => string` for readouts, e.g. feet-inches (the room editor's `fmtLen`). |
+| `modules` | see below | Turn parts on or off. |
+| `panel` | `true` | `false` hides the side panel (pages with their own panel); Measure then sits in the View bar. |
+| `height` | fills the window under the sticky header | Frame height: a number (px) or any CSS length. |
+| `view` | `'iso'` | Starting view: `iso`, `top`, `front`, `right`. |
+| `boxLabel`, `boxTip`, `boxOn` | `'box'` | Rename the box module, e.g. `'stock box'` for reliefs. |
+| `shadingModes` | model colours, clay, normals, x-ray | `[[value, label], ...]` for the shading menu. Custom values need `onShading`. |
+| `onShading(mode, v)` | none | Handle a custom shading value; return `true` when you handled it (the built-in material swap is then skipped). |
+| `sectionAxes` | `'xyz'` | Which section cut sliders to show, e.g. `'xy'` for a relief. |
+| `gridStep` | automatic | Grid cell size in model units. |
+| `pick(clientX, clientY, v)` | raycast | Replace picking (probe, measure, zoom region) with your own, e.g. the relief's fast heightfield ray-march. Return `{x, y, z, slope, world}` in model frame, true scale, or `null`. |
+| `save(blob, filename)` | browser download | Where exported files go. In an Artifact, route this through the downloads capability. |
+| `fileName` | `'model'` | STL file name. |
+| `onFrame(v, now)`, `onModel(v)` | none | Hooks for animation (toolpath playback) and model changes. |
+| `emptyText`, `label` | | Empty-state text and the stage's aria label. |
+| `nav` | remembered, else `'orbit'` | What a left-drag on empty space does: `'orbit'` or `'pan'`. Shift-drag does the other one; right-drag always pans. The person's choice is remembered per browser under `navKey`. |
+| `navKey` | `'vz.nav'` | localStorage key for the drag choice. Give a page its own key only if it must not share the choice with other viewer pages. |
+| `hint` | built from the drag choice | Replace the hint line under the model (HTML you wrote, not data). |
+| `helpRows` | none | Extra rows for the "? how to move" list: `[heading]` or `[control, what it does]`, e.g. `['drag an item', 'moves it on the floor plan']`. |
+| `flash` | `true` | `false` stops the Maximize flash (keep it on in Swami's pages). |
+| `object` | none | A model to show right away. |
+
+## Modules (`modules: { ... }`)
+
+On by default: `views`, `ortho`, `autoRotate`, `maximize`, `zoomRegion`, `nav` (drag: orbit | pan), `zoomButtons` (zoom + / zoom −), `help` ("? how to move" list), `hint` (line under the model), `cube`, `probe`, `shading`, `wireframe`, `solid`, `grid`, `light`, `section`, `measure`, `stats`, `health`.
+Off by default: `box`, `exaggerate`, `exportStl`.
+
+## Viewer object
+
+| Member | What it does |
+|---|---|
+| `v.setObject(obj, {refit})` | Replace the model with any `THREE.Object3D` and frame it (iso). `refit: false` keeps the camera. |
+| `v.add(obj)`, `v.clear()` | Add to or empty the model group. |
+| `v.refresh({refit})` | Call after you move, add or change meshes yourself: rebuilds bounds, grid, section ranges, wireframe, box, stats. |
+| `v.view(name)`, `v.fit()`, `v.setOrtho(bool)`, `v.setMaximized(bool)`, `v.flash()` | Camera and frame. |
+| `v.setNav('orbit' \| 'pan')`, `v.nav`, `v.zoomBy(f)` | Drag choice (saved per browser), and zoom toward the orbit centre: `f < 1` zooms in, `f > 1` out (ortho changes `camera.zoom`). |
+| `v.setMode(value)`, `v.setLegend(title, cssGradient, lowLabel, highLabel)` | Shading and the legend in the bottom-right corner (`setLegend()` hides it). |
+| `v.pick(x, y)`, `v.toModel([x,y,z])`, `v.toWorld([x,y,z])` | Picking and model/world frame conversion. |
+| `v.exportSTL(name)` | Binary STL of the visible model, Z-up, true scale; returns the Blob. |
+| `v.addButton(bar, {label, key, tip:[title, body], toggle, onClick(on, v)})` | Adds a button to `'view'`, `'display'`, `'light'` or `'section'`, with house tooltip and hot key. |
+| `v.addKey(key, fn)` | Extra hot key (works only while the viewer has focus). |
+| `v.group(title)` | New collapsible side-panel group; returns its body element. |
+| `v.ui.row/button/range/select/tip` | The same builders the viewer uses, so added controls look identical. |
+| `v.scene`, `v.root`, `v.helpers`, `v.camera`, `v.renderer`, `v.controls`, `v.bounds` | three.js handles. Put your model in `v.root` (via `setObject`/`add`), overlays in `v.helpers` (excluded from bounds, picking and export). |
+| `v.dirty(n)` | Ask for `n` redraws. The viewer only draws when something changed, so call this after you change the scene from outside. |
+| `v.dispose()` | Remove the viewer. |
+
+`VZ.controlsTable(modules, extraRows)` returns the HTML of the "Viewer controls and hot keys" table for the modules in use. Extra rows are `[control, what it does, hot key, group]`.
+
+## Hot keys (only while the 3D frame has focus)
+
+1 iso · 2 top · 3 front · 4 right · F fit · O ortho · R auto-rotate · Z zoom region (or Alt/Option + drag) · X maximize (Esc exits) · W wireframe · H solid · G grid + axes · S box · M measure · + / − zoom (Shift fine ¼, Option/Alt fast 3×) · ? opens "how to move" · Esc closes the list, cancels zoom region, leaves maximize, ends measure.
+
+## Mouse, trackpad and touch
+
+Left-drag on empty space orbits or pans (the drag choice); Shift-drag does the other; right-drag pans. Scroll, trackpad two-finger swipe and pinch zoom (Safari's pinch gesture events are handled too). Hold zoom + or zoom − to keep zooming. Double-click fits. On touch, one finger follows the drag choice and two fingers pinch and slide. These come from the room editor's navigation (addition_room_kit PR #17).
