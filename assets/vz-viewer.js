@@ -62,7 +62,7 @@
     'turn right': ['Rotate', 'Rotate 15° clockwise. Key: R.', 'R', 'Selected'],
     'to floor': ['Drop to floor', 'Set the elevation to the floor so the item sits on it.', '', 'Selected'],
     'reset size': ['Reset size', 'Set the size back to the item\'s own size, as it was opened.', '', 'Selected'],
-    'move item': ['Move, rotate, resize', 'Drag the selected item to move it. While dragging, hold Shift to keep one direction, Option to move up/down, Cmd to rotate (Shift+Cmd 1°). Drag a cube on a face to resize; Option resizes both sides. Arrows nudge it (Shift: 10×); R rotates 15°.', '', 'Selected'],
+    'move item': ['Move, rotate, resize', 'Drag the selected item to move it. While dragging, hold Shift to keep one direction, Option to move up/down, Cmd to rotate (Shift+Cmd 1°). Drag a cube on a face to resize; Option resizes both sides, Shift resizes evenly in every direction. Arrows nudge it (Shift: 10×); R rotates 15°.', '', 'Selected'],
     'item lock': ['Lock', 'Locked: it can\'t be moved or snapped. Click to unlock. Unlocked: free to move. Click to lock its position.', '', 'Items'],
     'item eye': ['Show or hide', 'Hides this item in the view, or shows it again. A hidden item is left out of fit, measure and export.', '', 'Items'],
     'delete item': ['Delete', 'Deletes the selected item. Undo brings it back.', 'Delete', 'Items'],
@@ -784,7 +784,7 @@
         r('see-through · V', 'while measuring, snap to points behind the front surface too'), r('Esc', 'cancels the first point; Esc again stops measuring'));
       if (M.items) o.push(h('Items'), r('click', 'selects the item under the pointer; Esc deselects'));
       if (M.items && M.transform) o.push(r('drag', 'moves the selected item on the floor plane'), r('while dragging: Shift', 'locks the move to left ↔ right (X) or back ↕ front (Y)'), r('while dragging: Option', 'moves it up and down'),
-        r('while dragging: Cmd', 'turns it in 15° steps; with Shift, 1° steps'), r('drag a face cube', 'resizes that side; Option resizes both sides'), r('arrows', 'nudge by 1' + U + '; Shift nudges 10' + U), r('R · Shift + R', 'rotate 15° one way or the other'));
+        r('while dragging: Cmd', 'turns it in 15° steps; with Shift, 1° steps'), r('drag a face cube', 'resizes that side; Option resizes both sides; Shift resizes evenly in every direction'), r('arrows', 'nudge by 1' + U + '; Shift nudges 10' + U), r('R · Shift + R', 'rotate 15° one way or the other'));
       if (M.items) o.push(r('Delete', 'deletes the selected item'), r('Cmd + Z · Cmd + Shift + Z', 'undo, redo'));
       (opt.helpRows || []).forEach(x => { if (x.length === 1) o.push(h(esc(x[0]))); else o.push(r(x[0], esc(x[1]))); });
       o.push('<div class="vz-hnote">Keys work after you click inside the 3D view, and never while you\'re typing in a field. Esc closes this list.</div>'); return o.join(''); }
@@ -1019,8 +1019,8 @@
     const rayAt = (cx, cy) => { const r = renderer.domElement.getBoundingClientRect(); ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1); rc.setFromCamera(ndc, cam); return rc.ray; };
     function tSizes(o) { const fr = tFrame(o); return fr ? L(fr.size[fr.wk]) + ' wide × ' + L(fr.size[fr.dk]) + ' deep × ' + L(fr.size[fr.hk] / EX) + ' high' : ''; }
     function startTDrag(e) {
-      if (!M.transform || e.button !== 0 || e.altKey || e.shiftKey || e.ctrlKey || e.metaKey || zrMode || meas || !canMove() || !renderer || e.target !== renderer.domElement) return;
-      const o = selObj, hm = handleAt(e.clientX, e.clientY);
+      if (!M.transform || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || zrMode || meas || !canMove() || !renderer || e.target !== renderer.domElement) return;
+      const o = selObj, hm = handleAt(e.clientX, e.clientY); if (e.shiftKey && !hm) return;   // Shift-drag elsewhere pans; on a face cube it resizes evenly
       if (hm) { const hd = hm.userData.handle, fr = tFrame(o); if (!fr) return; const an = fr.c.clone(); an.setComponent(hd.k, hd.sign > 0 ? fr.box.min.getComponent(hd.k) : fr.box.max.getComponent(hd.k));
         tdrag = { o, handle: hd, u: fr.ax[hd.k].clone(), p0: hm.position.clone(), H: fr.size[hd.k], anchor: an, centre: fr.c.clone(), base: tSnap(o), before: tSnap(o), down: [e.clientX, e.clientY], id: e.pointerId };
         handleHot = hd; drawHandles(); }
@@ -1032,9 +1032,9 @@
       const o = d.o, ray = rayAt(e.clientX, e.clientY); let msg = '';
       if (d.handle) { const hd = d.handle, w0 = d.p0.clone().sub(ray.origin), b = d.u.dot(ray.direction), dd = d.u.dot(w0), ee = ray.direction.dot(w0), den = 1 - b * b; if (den < 1e-4) return true;
         const t = (b * ee - dd) / den, sym = e.altKey, MIN = Math.max(d.H * .01, 1e-6); if (d.H < 1e-9) return true;
-        const size = Math.max(MIN, d.H + hd.sign * t * (sym ? 2 : 1)), f = [1, 1, 1]; f[hd.k] = size / d.H;
+        const size = Math.max(MIN, d.H + hd.sign * t * (sym ? 2 : 1)), even = e.shiftKey, f = even ? [size / d.H, size / d.H, size / d.H] : [1, 1, 1]; f[hd.k] = size / d.H;
         scaleAbout(o, f, sym ? d.centre : d.anchor, d.base); d.moved = true; drawSel();
-        tStatus(itemName(o) + ': ' + tSizes(o) + (sym ? ' (both sides)' : '') + ' · Option: both sides'); return true; }
+        tStatus(itemName(o) + ': ' + tSizes(o) + (even ? ' (evenly, ' + Math.round(size / d.H * 100) + '%)' : '') + (sym ? ' (both sides)' : '') + ' · Shift: evenly · Option: both sides'); return true; }
       const mode = (e.metaKey || e.ctrlKey) ? 'rot' : e.altKey ? 'up' : 'floor';
       if (d.mode !== mode) { const first = !d.mode; d.mode = mode; d.base = tSnap(o); d.px = first ? d.down[0] : e.clientX; d.py = first ? d.down[1] : e.clientY; d.lockAxis = null;
         const ib = itemBox(o), gp = first ? d.gp : ib ? ib.w.getCenter(new THREE.Vector3()) : d.gp; d.gp0 = gp.clone(); d.start = null;
