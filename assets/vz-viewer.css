@@ -273,3 +273,12 @@ body.vz-maxed{overflow:hidden}
 .vz-irow.locked .vz-iname{color:#fac08a}
 .vz-ilock{flex:none;color:#fa9938;font-family:var(--vz-mono);font-size:10px}
 .vz-iname{flex-shrink:0;max-width:60%}.vz-isub{min-width:0}   /* the size gives way first, so the name and "· locked" stay readable */
+/* transform (as the room editor): grab over the selected item, grabbing while moving, resize arrows over a face handle */
+.vz-stage.vz-grabit canvas.vz-gl{cursor:grab}
+.vz-stage.vz-moving canvas.vz-gl,.vz-stage.vz-moving{cursor:grabbing}
+.vz-stage.vz-rs-ew canvas.vz-gl{cursor:ew-resize}
+.vz-stage.vz-rs-ns canvas.vz-gl{cursor:ns-resize}
+.vz-tfields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;margin:8px 0 4px}
+.vz-tf{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:11px;color:var(--vz-dim)}
+.vz-tf input.vz-text{width:100%;min-width:0;box-sizing:border-box}
+.vz-tf input:disabled{opacity:.5;cursor:not-allowed}

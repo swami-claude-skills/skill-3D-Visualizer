@@ -11,7 +11,7 @@
   const VERSION = '1.2.0';
   const MODULES = { views: true, ortho: true, autoRotate: true, maximize: true, zoomRegion: true, nav: true, zoomButtons: true, help: true, hint: true, cube: true, probe: true,
     shading: true, wireframe: true, solid: true, grid: true, box: false, exaggerate: false, light: true, section: true,
-    measure: true, stats: true, items: true, importFiles: true, exportStl: false, snapshot: true, health: true, panelToggle: true, hoverName: true };
+    measure: true, stats: true, items: true, transform: true, importFiles: true, exportStl: false, snapshot: true, health: true, panelToggle: true, hoverName: true };
   // title, what it does, hot key — used for the tooltips and for VZ.controlsTable()
   const TIPS = {
     iso: ['Isometric view', 'Looks at the model from the front-right, above.', '1', 'View'],
@@ -58,6 +58,11 @@
     'see-through': ['See-through', 'While measuring, the model turns see-through and the pointer also snaps to vertices, edges and faces behind the front surface. Remembered in this browser.', 'V', 'Measure'],
     measurements: ['Measurements', 'Every distance you have measured: the total, then the X, Y and Z parts. ✕ removes one; clear all removes them all.', '', 'Measure'],
     items: ['Items', 'Every item in the view. Click a row to select it; the eye hides or shows it.', '', 'Items'],
+    'turn left': ['Rotate', 'Rotate 15° counterclockwise.', 'Shift + R', 'Selected'],
+    'turn right': ['Rotate', 'Rotate 15° clockwise. Key: R.', 'R', 'Selected'],
+    'to floor': ['Drop to floor', 'Set the elevation to the floor so the item sits on it.', '', 'Selected'],
+    'reset size': ['Reset size', 'Set the size back to the item\'s own size, as it was opened.', '', 'Selected'],
+    'move item': ['Move, rotate, resize', 'Drag the selected item to move it. While dragging, hold Shift to keep one direction, Option to move up/down, Cmd to rotate (Shift+Cmd 1°). Drag a cube on a face to resize; Option resizes both sides. Arrows nudge it (Shift: 10×); R rotates 15°.', '', 'Selected'],
     'item lock': ['Lock', 'Locked: it can\'t be moved or snapped. Click to unlock. Unlocked: free to move. Click to lock its position.', '', 'Items'],
     'item eye': ['Show or hide', 'Hides this item in the view, or shows it again. A hidden item is left out of fit, measure and export.', '', 'Items'],
     'delete item': ['Delete', 'Deletes the selected item. Undo brings it back.', 'Delete', 'Items'],
@@ -331,7 +336,7 @@
       return true;
     }
     const zv = z => floorZ + (z - floorZ) * EX;               // true model z -> displayed model z
-    let floorZ = 0;
+    let floorZ = 0, handleG = null, handleHot = null, tdrag = null;   // transform handles (see "transform" below)
     const showB = () => ({ min: [B.min[0], B.min[1], zv(B.min[2])], max: [B.max[0], B.max[1], zv(B.max[2])] });
     const centerW = () => { const s = showB(); return new THREE.Vector3(...toW([(s.min[0] + s.max[0]) / 2, (s.min[1] + s.max[1]) / 2, (s.min[2] + s.max[2]) / 2])); };
     function camDir() { if (!controls) return V3.norm([.55, -.95, .75]); const p = cam.position, t = controls.target; return V3.norm(fromW([p.x - t.x, p.y - t.y, p.z - t.z])); }
@@ -580,7 +585,7 @@
         try {
           last = now; stepTurn(now); stepFocus(now); const moved = controls.update();
           if (opt.onFrame) opt.onFrame(api, now);
-          if ((moved || tw || autoRot || dirtyFrames > 0 || !drawnOnce) && onScreen) { renderer.render(scene, cam); if (M.cube) drawCube(); if (mA || hoverP || MS.length) drawOverlay(); if (dirtyFrames > 0) dirtyFrames--; drawnOnce = true; }
+          if ((moved || tw || autoRot || dirtyFrames > 0 || !drawnOnce) && onScreen) { if (handleG) handleFacing(); renderer.render(scene, cam); if (M.cube) drawCube(); if (mA || hoverP || MS.length) drawOverlay(); if (dirtyFrames > 0) dirtyFrames--; drawnOnce = true; }
         } catch (e) { fail('Drawing the model failed.', e); }
       });
       cv.addEventListener('dblclick', e => { if (meas) return; const p = pickAt(e.clientX, e.clientY); if (p && p.world) focusAt(p.world); else view('fit'); });
@@ -777,7 +782,10 @@
       if (M.panelToggle && opt.panel !== false) o.push(r('hide panel · P', 'hides or shows the side panel; drag its left edge to resize it'));
       if (M.measure) o.push(h('Measure'), r('measure · M', 'click two points; they snap to vertices, edge midpoints, face centers and edges (turn kinds off in the panel); each measurement is kept'),
         r('see-through · V', 'while measuring, snap to points behind the front surface too'), r('Esc', 'cancels the first point; Esc again stops measuring'));
-      if (M.items) o.push(h('Items'), r('click', 'selects the item under the pointer; Esc deselects'), r('Delete', 'deletes the selected item'), r('Cmd + Z · Cmd + Shift + Z', 'undo, redo'));
+      if (M.items) o.push(h('Items'), r('click', 'selects the item under the pointer; Esc deselects'));
+      if (M.items && M.transform) o.push(r('drag', 'moves the selected item on the floor plane'), r('while dragging: Shift', 'locks the move to left ↔ right (X) or back ↕ front (Y)'), r('while dragging: Option', 'moves it up and down'),
+        r('while dragging: Cmd', 'turns it in 15° steps; with Shift, 1° steps'), r('drag a face cube', 'resizes that side; Option resizes both sides'), r('arrows', 'nudge by 1' + U + '; Shift nudges 10' + U), r('R · Shift + R', 'rotate 15° one way or the other'));
+      if (M.items) o.push(r('Delete', 'deletes the selected item'), r('Cmd + Z · Cmd + Shift + Z', 'undo, redo'));
       (opt.helpRows || []).forEach(x => { if (x.length === 1) o.push(h(esc(x[0]))); else o.push(r(x[0], esc(x[1]))); });
       o.push('<div class="vz-hnote">Keys work after you click inside the 3D view, and never while you\'re typing in a field. Esc closes this list.</div>'); return o.join(''); }
     setHint(); stage.classList.toggle('vz-nav-pan', nav === 'pan');
@@ -912,7 +920,7 @@
     function drawSel() { if (selBox) { helpers.remove(selBox); selBox.geometry.dispose(); selBox = null; }
       if (selObj && selObj.visible && selObj.parent === root) { const ib = itemBox(selObj); if (ib) { const s = ib.w.getSize(new THREE.Vector3()), c = ib.w.getCenter(new THREE.Vector3());
         selBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(Math.max(s.x, 1e-6), Math.max(s.y, 1e-6), Math.max(s.z, 1e-6))), new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: .9, depthTest: false }));
-        selBox.position.copy(c); selBox.renderOrder = 5; selBox.userData.vzHelper = true; helpers.add(selBox); } } dirty(2); }
+        selBox.position.copy(c); selBox.renderOrder = 5; selBox.userData.vzHelper = true; helpers.add(selBox); } } drawHandles(); dirty(2); }
     function selectItem(o, quiet) { if (o && o.parent !== root) o = null; if (o === selObj) return; selObj = o; drawSel(); renderItems();
       if (o && !quiet) { act('selected ' + itemName(o)); if (selBody && opt.panel !== false && !host.classList.contains('vz-hidepanel')) selectTab(selBody._grp, true); }
       if (opt.onSelect) opt.onSelect(o, api); }
@@ -921,8 +929,8 @@
     function setShown(o, v, quiet) { o.visible = v; if (!quiet) record((v ? 'show ' : 'hide ') + itemName(o), () => { o.visible = !v; }, () => { o.visible = v; }); act((v ? 'showed ' : 'hid ') + itemName(o)); refresh({ refit: false }); }
     const isLocked = o => !!(o && o.userData && o.userData.vzLocked);
     function setLocked(o, v, quiet) { if (!o) return; v = !!v; if (isLocked(o) === v) return; o.userData.vzLocked = v;
-      if (!quiet) record((v ? 'lock ' : 'unlock ') + itemName(o), () => { o.userData.vzLocked = !v; }, () => { o.userData.vzLocked = v; }); act((v ? 'locked ' : 'unlocked ') + itemName(o)); renderItems(); }
-    function renderItems() {
+      if (!quiet) record((v ? 'lock ' : 'unlock ') + itemName(o), () => { o.userData.vzLocked = !v; }, () => { o.userData.vzLocked = v; }); act((v ? 'locked ' : 'unlocked ') + itemName(o)); drawSel(); renderItems(); }
+    function renderItems() { if (M.transform) tfHint();
       if (itemsBody) { const list = items(); itemsBody.innerHTML = ''; itemsBody.append(el('div', 'vz-note', list.length ? list.length + (list.length > 1 ? ' items' : ' item') + '. Click a row to select it; the eye hides an item. Show all and hide all change every item at once, and saved state brings back each item\'s own setting from before.' : 'No items. Open a model in the Import tab, or drop a file on the 3D view.'));
         if (list.length) { // the room editor's group bar: show all, hide all, saved state, and how many are hidden
           const nh = list.filter(o => !o.visible).length, same = visSaved && list.every(o => !visSaved.has(o) || visSaved.get(o) === o.visible), gb = row(itemsBody); gb.classList.add('vz-grpvis');
@@ -951,11 +959,144 @@
         const cr = row(selBody), cb = (lbl, v, fn, tip) => { const l = el('label', 'vz-chk'), c = el('input'); c.type = 'checkbox'; c.checked = v; c.addEventListener('change', () => fn(c.checked)); l.append(c, document.createTextNode(' ' + lbl)); cr.append(l); attachTip(l, '', tip); };
         cb('Visible', o.visible, v => setShown(o, v), ['Visible', 'Untick to hide this item. A hidden item is left out of fit, measure and export.', '']);
         cb('Locked', isLocked(o), v => setLocked(o, v), ['Locked', 'Lock this item so it cannot be dragged.', '']);
+        if (M.transform && ib) tfFields(o);
         const r1 = row(selBody); btn(r1, o.visible ? 'hide' : 'show', '', () => setShown(o, !o.visible), 'item eye');
         if (ib) { btn(r1, 'centre on it', '', () => focusAt(ib.w.getCenter(new THREE.Vector3()))); btn(r1, 'fit to it', '', () => fitItem(o)); }
         const r2 = row(selBody), db = btn(r2, 'delete', '', () => deleteItem(o), 'delete item'); db.classList.add('vz-danger');
         btn(r2, 'deselect', 'Esc', () => selectItem(null)); }
     }
+    /* ---------- transform: move, rotate and resize the selected item, as Room Layout 3D does ----------
+       Drag the selected item to move it on the floor plane. Hold a key after you start dragging to change what the drag does:
+       Shift keeps one direction (X or Y, whichever the mouse moves along more), Option/Alt moves it up and down, Cmd/Ctrl turns it
+       in 15° steps (with Shift, 1°). Changing keys mid-drag carries on from where the item is. A small cube floats outside each face:
+       drag one to move that face (the opposite face stays put; Option moves both sides). Arrows nudge, R / Shift+R rotate 15°.
+       A locked item can't be moved, turned or resized. Every change goes into undo. */
+    const MOVE_HINT = 'Drag to move. While dragging, hold Shift to keep one direction, Option to move up/down, Cmd to rotate (Shift+Cmd 1°).';
+    const DRAG_KEYS = 'Shift: lock direction · Option: up/down · Cmd: rotate (Shift+Cmd 1°)';
+    const AXW = new THREE.Vector3(...toW([1, 0, 0])), AYW = new THREE.Vector3(...toW([0, 1, 0])), D2R = Math.PI / 180;
+    const canMove = () => !!(M.transform && M.items && selObj && selObj.parent === root && selObj.visible && !isLocked(selObj) && !meas);
+    const tSnap = o => ({ p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), r: o.userData.vzRot || 0 });
+    const tPut = (o, t) => { o.position.copy(t.p); o.quaternion.copy(t.q); o.scale.copy(t.s); o.userData.vzRot = t.r; o.updateMatrixWorld(true); };
+    const toLoc = w => w.clone().divide(root.scale);   // a world move -> a move in the model root (root only scales the up axis)
+    const norm360 = a => ((a % 360) + 360) % 360;
+    function tCommit(o, before, label) { const after = tSnap(o); if (before.p.equals(after.p) && before.q.equals(after.q) && before.s.equals(after.s)) return;
+      record(label, () => tPut(o, before), () => tPut(o, after)); act(label); refresh({ refit: false }); }
+    function tStatus(t) { if (!M.hint) return; if (t) hint.textContent = t; else setHint(); }
+    function tfHint() { if (tdrag) return; tStatus(canMove() ? MOVE_HINT : ''); }
+    // the item's own box (in its local frame), its centre, and for each local axis the size and the direction in the world
+    function tFrame(o) { o.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(o.matrixWorld).invert(), m4 = new THREE.Matrix4(), bx = new THREE.Box3(), t = new THREE.Box3(); let any = false;
+      o.traverse(m => { if ((m.isMesh || m.isInstancedMesh) && !isHelper(m) && m.geometry) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); t.copy(m.geometry.boundingBox).applyMatrix4(m4.multiplyMatrices(inv, m.matrixWorld)); bx.union(t); any = true; } });
+      if (!any) return null; const c = bx.getCenter(new THREE.Vector3()), ax = [], size = [];
+      for (let k = 0; k < 3; k++) { const a = c.clone(), b = c.clone(); a.setComponent(k, bx.min.getComponent(k)); b.setComponent(k, bx.max.getComponent(k)); const wa = o.localToWorld(a), wb = o.localToWorld(b);
+        size.push(wa.distanceTo(wb)); ax.push(new THREE.Vector3().setFromMatrixColumn(o.matrixWorld, k).normalize()); }
+      // which local axis is width (closest to X), depth (Y) and height (up)
+      const hk = [0, 1, 2].sort((a, b) => Math.abs(ax[b].dot(UPW)) - Math.abs(ax[a].dot(UPW)))[0], rest = [0, 1, 2].filter(k => k !== hk), wk = Math.abs(ax[rest[0]].dot(AXW)) >= Math.abs(ax[rest[1]].dot(AXW)) ? rest[0] : rest[1], dk = rest.find(k => k !== wk);
+      return { box: bx, c, ax, size, wk, dk, hk }; }
+    function turnBy(o, deg, base) { base = base || tSnap(o); tPut(o, base); const ib = itemBox(o); if (!ib) return; const c = root.worldToLocal(ib.w.getCenter(new THREE.Vector3()));
+      const q = new THREE.Quaternion().setFromAxisAngle(UPW, -deg * D2R);   // positive turns clockwise seen from above, as in the room editor
+      o.quaternion.copy(q).multiply(base.q); o.position.copy(base.p).sub(c).applyQuaternion(q).add(c); o.userData.vzRot = norm360(base.r + deg); o.updateMatrixWorld(true); }
+    // scale the item about a point of its own (local frame) that stays where it is; f is [fx, fy, fz] on its local axes
+    function scaleAbout(o, f, anchor, base) { tPut(o, base); const a0 = o.localToWorld(anchor.clone()); o.scale.set(base.s.x * f[0], base.s.y * f[1], base.s.z * f[2]); o.updateMatrixWorld(true);
+      o.position.add(toLoc(a0.sub(o.localToWorld(anchor.clone())))); o.updateMatrixWorld(true); }
+    function turnItem(deg) { const o = selObj; if (!canMove()) return; const b = tSnap(o); turnBy(o, deg, b); tCommit(o, b, 'rotate ' + itemName(o) + ' ' + (deg > 0 ? '+' : '') + deg + '°'); }
+    function moveItem(o, dW, label) { const b = tSnap(o); o.position.add(toLoc(dW)); o.updateMatrixWorld(true); tCommit(o, b, label); }
+    // Resize handles: a small cube on each face of the selected item, floating just outside it so grabbing the item still moves it
+    let hMats = null; const hGeo = () => hMats.g;
+    function drawHandles() { if (handleG) { helpers.remove(handleG); handleG = null; } if (!canMove() || tdrag && !tdrag.handle) { dirty(2); return; }
+      const o = selObj, fr = tFrame(o); if (!fr) return;
+      if (!hMats) hMats = { n: new THREE.MeshBasicMaterial({ color: 0x00e5ff, depthTest: false, transparent: true }), hot: new THREE.MeshBasicMaterial({ color: 0xfa9938, depthTest: false, transparent: true }), g: new THREE.BoxGeometry(1, 1, 1) };
+      const s = Math.max(B.r * .012, Math.min(B.r * .04, Math.max(...fr.size) * .06)), gap = s * 1.3, q = o.getWorldQuaternion(new THREE.Quaternion());
+      handleG = new THREE.Group(); handleG.userData.vzHelper = true; handleG.name = 'vz-handles';
+      [0, 1, 2].forEach(k => [1, -1].forEach(sign => { const p = fr.c.clone(); p.setComponent(k, sign > 0 ? fr.box.max.getComponent(k) : fr.box.min.getComponent(k));
+        const hot = handleHot && handleHot.k === k && handleHot.sign === sign, m = new THREE.Mesh(hGeo(), hot ? hMats.hot : hMats.n);
+        m.position.copy(o.localToWorld(p)).addScaledVector(fr.ax[k], sign * gap); m.quaternion.copy(q); m.scale.setScalar(s); m.renderOrder = 40;
+        m.userData = { vzHelper: true, handle: { k, sign, up: k === fr.hk } }; m.userData.u = fr.ax[k].clone(); handleG.add(m); }));
+      helpers.add(handleG); handleFacing(); dirty(2); }
+    // a handle whose axis points at the camera can't be pulled, so it is hidden for that view
+    function handleFacing() { const v = cam.getWorldDirection(new THREE.Vector3()); handleG.children.forEach(m => { m.visible = Math.abs(m.userData.u.dot(v)) < .9; }); }
+    function handleAt(cx, cy) { if (!handleG) return null; handleFacing(); const r = renderer.domElement.getBoundingClientRect(); ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1); rc.setFromCamera(ndc, cam);
+      const h = rc.intersectObjects(handleG.children.filter(m => m.visible), false)[0]; return h ? h.object : null; }
+    const rayAt = (cx, cy) => { const r = renderer.domElement.getBoundingClientRect(); ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1); rc.setFromCamera(ndc, cam); return rc.ray; };
+    function tSizes(o) { const fr = tFrame(o); return fr ? L(fr.size[fr.wk]) + ' wide × ' + L(fr.size[fr.dk]) + ' deep × ' + L(fr.size[fr.hk] / EX) + ' high' : ''; }
+    function startTDrag(e) {
+      if (!M.transform || e.button !== 0 || e.altKey || e.shiftKey || e.ctrlKey || e.metaKey || zrMode || meas || !canMove() || !renderer || e.target !== renderer.domElement) return;
+      const o = selObj, hm = handleAt(e.clientX, e.clientY);
+      if (hm) { const hd = hm.userData.handle, fr = tFrame(o); if (!fr) return; const an = fr.c.clone(); an.setComponent(hd.k, hd.sign > 0 ? fr.box.min.getComponent(hd.k) : fr.box.max.getComponent(hd.k));
+        tdrag = { o, handle: hd, u: fr.ax[hd.k].clone(), p0: hm.position.clone(), H: fr.size[hd.k], anchor: an, centre: fr.c.clone(), base: tSnap(o), before: tSnap(o), down: [e.clientX, e.clientY], id: e.pointerId };
+        handleHot = hd; drawHandles(); }
+      else { const hit = pickAll(e.clientX, e.clientY, 24).find(h => itemOf(h.object) === o); if (!hit) return;   // the selected item can be grabbed even where something is in front of it
+        tdrag = { o, gp: hit.world.clone(), before: tSnap(o), down: [e.clientX, e.clientY], id: e.pointerId, mode: null }; }
+      e.preventDefault(); e.stopPropagation(); stage.setPointerCapture(e.pointerId); hoverName(null); stage.focus({ preventScroll: true }); stage.classList.add('vz-moving'); }
+    function moveTDrag(e) { const d = tdrag; if (!d || e.pointerId !== d.id) return false; e.stopPropagation();
+      if (!d.moved && Math.hypot(e.clientX - d.down[0], e.clientY - d.down[1]) < (d.handle ? 3 : MOVE_PX)) return true;   // a click that wobbles a pixel or two is still a click
+      const o = d.o, ray = rayAt(e.clientX, e.clientY); let msg = '';
+      if (d.handle) { const hd = d.handle, w0 = d.p0.clone().sub(ray.origin), b = d.u.dot(ray.direction), dd = d.u.dot(w0), ee = ray.direction.dot(w0), den = 1 - b * b; if (den < 1e-4) return true;
+        const t = (b * ee - dd) / den, sym = e.altKey, MIN = Math.max(d.H * .01, 1e-6); if (d.H < 1e-9) return true;
+        const size = Math.max(MIN, d.H + hd.sign * t * (sym ? 2 : 1)), f = [1, 1, 1]; f[hd.k] = size / d.H;
+        scaleAbout(o, f, sym ? d.centre : d.anchor, d.base); d.moved = true; drawSel();
+        tStatus(itemName(o) + ': ' + tSizes(o) + (sym ? ' (both sides)' : '') + ' · Option: both sides'); return true; }
+      const mode = (e.metaKey || e.ctrlKey) ? 'rot' : e.altKey ? 'up' : 'floor';
+      if (d.mode !== mode) { const first = !d.mode; d.mode = mode; d.base = tSnap(o); d.px = first ? d.down[0] : e.clientX; d.py = first ? d.down[1] : e.clientY; d.lockAxis = null;
+        const ib = itemBox(o), gp = first ? d.gp : ib ? ib.w.getCenter(new THREE.Vector3()) : d.gp; d.gp0 = gp.clone(); d.start = null;
+        if (mode === 'floor') { d.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(UPW, gp); const q = new THREE.Vector3(); if (first) d.start = gp.clone(); else if (ray.intersectPlane(d.plane, q)) d.start = q.clone(); }
+        if (mode === 'up') { const n = cam.getWorldDirection(new THREE.Vector3()); n.addScaledVector(UPW, -n.dot(UPW)); if (n.lengthSq() < 1e-6) n.copy(AYW); n.normalize();
+          d.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, gp); const q = new THREE.Vector3(); if (ray.intersectPlane(d.plane, q)) d.start = q.clone(); } }
+      if (mode === 'floor') { const p = new THREE.Vector3(); if (!d.start || !ray.intersectPlane(d.plane, p)) return true;
+        const dW = p.sub(d.start); let a = dW.dot(AXW), b = dW.dot(AYW);
+        if (!e.shiftKey) d.lockAxis = null;
+        else { // pick the axis that runs closest to the way the mouse has moved on screen since the drag began, and keep it until Shift is let go
+          const mx = e.clientX - d.px, my = e.clientY - d.py;
+          if (!d.lockAxis && Math.hypot(mx, my) > 6) { const r = renderer.domElement.getBoundingClientRect(), scr = v => { const q = v.clone().project(cam); return [q.x * r.width / 2, -q.y * r.height / 2]; }, s0 = scr(d.gp0);
+            const along = A => { const s1 = scr(d.gp0.clone().add(A.clone().multiplyScalar(B.r * .1))), vx = s1[0] - s0[0], vy = s1[1] - s0[1], Ln = Math.hypot(vx, vy) || 1; return Math.abs((vx * mx + vy * my) / Ln); };
+            d.lockAxis = along(AXW) >= along(AYW) ? 'x' : 'y'; }
+          if (d.lockAxis === 'x') b = 0; else if (d.lockAxis === 'y') a = 0; else { a = 0; b = 0; }
+          msg = d.lockAxis === 'x' ? 'locked to left ↔ right (X)' : d.lockAxis === 'y' ? 'locked to back ↕ front (Y)' : 'Shift: move the mouse to pick a direction'; }
+        tPut(o, d.base); o.position.add(toLoc(AXW.clone().multiplyScalar(a).addScaledVector(AYW, b))); o.updateMatrixWorld(true); }
+      else if (mode === 'up') { const p = new THREE.Vector3(); if (!d.start || !ray.intersectPlane(d.plane, p)) return true;
+        tPut(o, d.base); o.position.add(toLoc(UPW.clone().multiplyScalar(p.sub(d.start).dot(UPW)))); o.updateMatrixWorld(true); const ib = itemBox(o); msg = 'up ↕ down · elevation ' + (ib ? L(ib.min[2]) + U : ''); }
+      else { const step = e.shiftKey ? 1 : 15, ang = Math.round((e.clientX - d.px) * .5 / step) * step; turnBy(o, ang, d.base);
+        msg = 'rotating ' + (ang > 0 ? '+' : '') + ang + '° · now ' + Math.round(o.userData.vzRot || 0) + '°'; }
+      if (!d.moved) { d.moved = true; if (handleG) { helpers.remove(handleG); handleG = null; } } drawSel();
+      tStatus((msg ? msg + ' · ' : '') + DRAG_KEYS); return true; }
+    function endTDrag(e) { const d = tdrag; if (!d || e.pointerId !== d.id) return false; e.stopPropagation(); tdrag = null; handleHot = null; stage.classList.remove('vz-moving');
+      if (d.moved) tCommit(d.o, d.before, (d.handle ? 'resize ' : 'move ') + itemName(d.o)); drawSel(); tfHint(); return true; }
+    if (M.transform && M.items) {
+      stage.addEventListener('pointerdown', startTDrag, true);
+      let tPend = null;
+      stage.addEventListener('pointermove', e => { if (moveTDrag(e)) return; if (e.buttons || !canMove() || !renderer || e.target !== renderer.domElement) { stage.classList.remove('vz-grabit', 'vz-rs-ew', 'vz-rs-ns'); return; }
+        const first = !tPend; tPend = e; if (first) requestAnimationFrame(() => { const e2 = tPend; tPend = null; if (!canMove() || tdrag) return; tHover(e2); }); }, true);
+      const tHover = e => {
+        const hm = handleAt(e.clientX, e.clientY), grab = !hm && !e.altKey && pickAll(e.clientX, e.clientY, 24).some(h => itemOf(h.object) === selObj);
+        stage.classList.toggle('vz-rs-ns', !!hm && hm.userData.handle.up); stage.classList.toggle('vz-rs-ew', !!hm && !hm.userData.handle.up); stage.classList.toggle('vz-grabit', grab); };
+      stage.addEventListener('pointerup', endTDrag, true); stage.addEventListener('pointercancel', endTDrag, true); }
+    // Arrows follow the screen: right moves right as you see it, up moves away from you, along whichever axis is closest to that in this view
+    function nudgeKey(e) { if (!canMove()) return false; const k = e.key;
+      if (k === 'r' || k === 'R') { turnItem(e.shiftKey ? -15 : 15); return true; }
+      const scr = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[k]; if (!scr) return false;
+      const f = cam.getWorldDirection(new THREE.Vector3()); f.addScaledVector(UPW, -f.dot(UPW));
+      if (f.lengthSq() < 1e-6) { f.copy(cam.up).applyQuaternion(cam.quaternion); f.addScaledVector(UPW, -f.dot(UPW)); if (f.lengthSq() < 1e-6) f.copy(AYW); }
+      const ax = v => Math.abs(v.dot(AXW)) >= Math.abs(v.dot(AYW)) ? AXW.clone().multiplyScalar(Math.sign(v.dot(AXW))) : AYW.clone().multiplyScalar(Math.sign(v.dot(AYW)));
+      const fw = ax(f), rt = ax(f.clone().cross(UPW)), step = e.shiftKey ? 10 : 1;
+      moveItem(selObj, rt.multiplyScalar(scr[0] * step).add(fw.multiplyScalar(scr[1] * step)), 'nudge ' + itemName(selObj)); return true; }
+    // the Selected tab's fields, as the room editor's: X, Y, elevation, width, depth, height, rotation, scale
+    function tfFields(o) { const fr = tFrame(o), ib = itemBox(o); if (!fr || !ib) return; const lk = isLocked(o), box = el('div', 'vz-tfields'); selBody.append(box);
+      const num = v => String(+(+v).toFixed(Math.max(DEC, 2)));
+      const fld = (lbl, v, tip, apply) => { const l = el('label', 'vz-tf'), s = el('span', '', esc(lbl)), i = el('input', 'vz-text'); i.type = 'number'; i.step = 'any'; i.value = num(v); i.disabled = lk;
+        i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') i.blur(); }); i.addEventListener('change', () => { const n = parseFloat(i.value); if (!isFinite(n)) { i.value = num(v); return; } if (n !== +num(v)) apply(n); });
+        l.append(s, i); box.append(l); attachTip(l, '', [lbl, tip + (lk ? ' Unlock the item to change it.' : ''), '']); };
+      const mv = (k, n, cur) => { const dm = [0, 0, 0]; dm[k] = n - cur; moveItem(o, new THREE.Vector3(...toW(dm)).multiply(root.scale), 'move ' + itemName(o)); };
+      fld('X', ib.c[0], 'X: distance from the origin to the item\'s centre, left to right' + U + '.', n => mv(0, n, ib.c[0]));
+      fld('Y', ib.c[1], 'Y: distance from the origin to the item\'s centre, front to back' + U + '.', n => mv(1, n, ib.c[1]));
+      fld('Elevation', ib.min[2], 'Elevation: height of the item\'s bottom above the origin' + U + '.', n => mv(2, n, ib.min[2]));
+      const sz = (k, ex) => fr.size[k] / ex, sizeF = (lbl, k, ex, tip) => fld(lbl, sz(k, ex), tip, n => { if (n <= 0) return renderItems(); const b = tSnap(o), f = [1, 1, 1]; f[k] = n / sz(k, ex); scaleAbout(o, f, fr.c, b); tCommit(o, b, 'resize ' + itemName(o)); });
+      sizeF('Width', fr.wk, 1, 'Width: left to right, before rotation.'); sizeF('Depth', fr.dk, 1, 'Depth: front to back, before rotation.'); sizeF('Height', fr.hk, EX, 'Height: bottom to top.');
+      fld('Rotation (°)', +(o.userData.vzRot || 0).toFixed(2), 'Rotation in degrees, clockwise seen from above. R rotates 15° at a time.', n => { const b = tSnap(o); turnBy(o, n - (o.userData.vzRot || 0), b); tCommit(o, b, 'rotate ' + itemName(o)); });
+      if (!o.userData.vzS0) o.userData.vzS0 = o.scale.clone();
+      const pct = () => o.scale.x / (o.userData.vzS0.x || 1) * 100;
+      fld('Scale (%)', +pct().toFixed(2), 'Scale: 100% is the item\'s own size, as it was opened. Changes every side together, about the centre.', n => { if (n <= 0) return renderItems(); const b = tSnap(o), r = n / pct(); scaleAbout(o, [r, r, r], fr.c, b); tCommit(o, b, 'scale ' + itemName(o)); });
+      const ra = row(selBody); [['⟲ 15°', -15, 'turn left'], ['⟳ 15°', 15, 'turn right']].forEach(([t, a, tk]) => { const b = btn(ra, t, '', () => turnItem(a), tk); b.disabled = lk; });
+      const fb = btn(ra, 'drop to floor', '', () => { const others = items().filter(x => x !== o && x.visible).map(itemBox).filter(Boolean), fl = others.length ? Math.min(...others.map(x => x.min[2])) : 0; mv(2, fl, ib.min[2]); }, 'to floor'); fb.disabled = lk;
+      const rb = btn(ra, 'reset size', '', () => { const b = tSnap(o), s0 = o.userData.vzS0; scaleAbout(o, [s0.x / o.scale.x, s0.y / o.scale.y, s0.z / o.scale.z], fr.c, b); tCommit(o, b, 'reset size of ' + itemName(o)); }, 'reset size'); rb.disabled = lk; }
     function fitItem(o) { const ib = itemBox(o); if (!ib || !controls) return; const keep = B; B = { min: ib.min, max: ib.max, c: ib.c, s: ib.s, r: Math.max(1e-6, Math.hypot(...ib.s) / 2) }; view('fit'); B = keep; act('fit to ' + itemName(o)); }
     if (M.items) { KEYS.delete = KEYS.backspace = () => { if (selObj) deleteItem(selObj); };
       // ↶ undo / ↷ redo in the View bar, before hide panel, as in the room editor's toolbar
@@ -1109,7 +1250,7 @@
       if ((e.ctrlKey || e.metaKey) && M.items && e.key.toLowerCase() === 'y') { e.preventDefault(); e.stopPropagation(); redo(); return; }
       if (e.ctrlKey || e.metaKey) return;
       if (M.zoomButtons && /^(Equal|Minus|NumpadAdd|NumpadSubtract)$/.test(e.code)) { e.preventDefault(); e.stopPropagation(); zoomBy(Math.pow(/Minus|Subtract/.test(e.code) ? 1.15 : 1 / 1.15, zoomMult(e))); return; }
-      if (e.altKey) return; const k = e.key.toLowerCase();
+      if (e.altKey) return; if (M.transform && nudgeKey(e)) { e.preventDefault(); e.stopPropagation(); return; } const k = e.key.toLowerCase();
       const fn = k === 'escape' ? () => { if (helpPop && !helpPop.hidden) helpPop.hidden = true; else if (zrMode) setZR(false); else if (meas && mA) { mA = null; act('measure point cancelled'); updateMeasure(); } else if (meas) setMeas(false); else if (selObj) selectItem(null); else if (host.classList.contains('max')) setMax(false); } : KEYS[k];
       if (fn) { e.preventDefault(); e.stopPropagation(); if (started) fn(); }
     });
@@ -1151,7 +1292,7 @@
       setMeasure: setMeas, get snap() { return Object.assign({}, snapOn); }, setSnap(k, on) { if (k in snapOn) { snapOn[k] = !!on; try { localStorage.setItem(SKEY, JSON.stringify(snapOn)); } catch (e) {} } },
       setSafeGraphics(on) { setSafe(on, 'by the page'); if (started) restart(); health(); }, get safeGraphics() { return safeGfx; },
       setPanelWidth: w => setPW(w, true), log: act, toast, snapshot, importFile,
-      get items() { return items(); }, get selected() { return selObj; }, undo, redo, select: o => selectItem(o), deleteItem, setItemVisible: setShown, setItemLocked: (o, v) => setLocked(o, v), isLocked, focus: w => focusAt(w),
+      get items() { return items(); }, get selected() { return selObj; }, undo, redo, select: o => selectItem(o), deleteItem, setItemVisible: setShown, setItemLocked: (o, v) => setLocked(o, v), isLocked, rotateItem: deg => turnItem(deg), moveItem: (o, dx, dy, dz) => moveItem(o, new THREE.Vector3(...toW([dx || 0, dy || 0, dz || 0])).multiply(root.scale), 'move ' + itemName(o)), focus: w => focusAt(w),
       get measurements() { const P = p => ({ x: p.x, y: p.y, z: p.z, snap: p.snap }); return MS.map(m => ({ a: P(m.a), b: P(m.b), dist: dist3(m.a, m.b) })); },
       clearMeasurements: clearMeasures, setSeeThrough(on) { if (xrB && !!on !== seeThru) xrB.click(); },
       addButton(barName, s) { const b = btn(row(bars[barName] || bars.display), s.label, s.key || '', () => { if (s.toggle) b.classList.toggle('on'); s.onClick && s.onClick(b.classList.contains('on'), api); dirty(3); });
@@ -1213,7 +1354,7 @@
     const M = Object.assign({}, MODULES, modules || {}), pick = [['mouse', 1], ['orbit', M.nav], ['pan', M.nav], ['zoom +', M.zoomButtons], ['zoom −', M.zoomButtons], ['how to move', M.help], ['probe', M.probe], ['iso', M.views], ['top', M.views], ['front', M.views], ['right', M.views], ['back', M.views], ['left', M.views], ['fit', M.views],
       ['view cube', M.cube], ['ortho', M.ortho], ['auto-rotate', M.autoRotate], ['zoom region', M.zoomRegion], ['maximize', M.maximize], ['shading', M.shading], ['surface', M.solid],
       ['wireframe', M.wireframe], ['solid', M.solid], ['box', M.box], ['grid + axes', M.grid], ['Z exaggerate', M.exaggerate], ['azimuth', M.light], ['elevation', M.light], ['intensity', M.light],
-      ['section cut', M.section], ['items', M.items], ['delete item', M.items], ['undo', M.items], ['redo', M.items], ['measure', M.measure], ['measurements', M.measure], ['see-through', M.measure], ['open a model', M.importFiles], ['export', M.exportStl], ['snapshot', M.snapshot], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
+      ['section cut', M.section], ['items', M.items], ['delete item', M.items], ['move item', M.items && M.transform], ['undo', M.items], ['redo', M.items], ['measure', M.measure], ['measurements', M.measure], ['see-through', M.measure], ['open a model', M.importFiles], ['export', M.exportStl], ['snapshot', M.snapshot], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
     const rows = pick.filter(p => p[1]).map(p => TIPS[p[0]]).concat(extraRows || []);
     const col = GCOL;
     return '<table><thead><tr><th>Control</th><th>Group</th><th>What it does</th><th>Hot key</th></tr></thead><tbody>' +
