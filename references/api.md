@@ -42,6 +42,7 @@ The 3D scene starts the first time the frame is visible, so a viewer inside a co
 | `importKey`, `onImport(group, info, v)` | `'vz.import'` | localStorage key for the import choices; hook called after a file opens. |
 | `xrayKey` | `'vz.xray'` | localStorage key for see-through measuring (V). |
 | `wireColor`, `wireColorKey` | `'#00e5ff'`, `'vz.wireColor'` | Wireframe line colour, and the localStorage key that remembers the colour picked in the swatch. |
+| `startLocked` | `true` | Items start locked (🔒), so they can't be dragged until unlocked. `false` starts them unlocked. |
 | `hoverText(pick, v)` | the part's `name` | Text shown beside the pointer for the part under it: a string, `{ title, sub }`, or `null` for nothing. Without it, the nearest named parent of the mesh is shown. |
 | `gfxKey`, `trailKey` | `'vz.gfx'`, `'vz.trail'` | localStorage keys for safe graphics and the reset log kept across reloads. |
 | `object` | none | A model to show right away. |

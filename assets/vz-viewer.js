@@ -1306,6 +1306,7 @@
     function clear(keep) { [...root.children].forEach(c => root.remove(c)); hasModel = false; mA = null; MS.length = 0; if (!keep) refresh(); }
     function refresh(o2) {
       o2 = o2 || {}; const prevEX = EX; if (EX !== 1) { EX = 1; root.scale.set(1, 1, 1); root.position.set(0, 0, 0); }
+      if (M.items) items().forEach(o => { if (o.userData.vzLocked === undefined) o.userData.vzLocked = opt.startLocked !== false; });   // items start locked (Swami), so a drag orbits until you unlock one
       root.updateMatrixWorld(true); hasModel = computeBounds(); floorZ = hasModel ? B.min[2] : 0; empty.classList.toggle('on', !hasModel);
       if (prevEX !== 1) { EX = prevEX; applyEx(); computeBounds(); }
       if (hasModel && started) { setClip(); buildGrid(); if (o2.refit) view(opt.view || 'iso'); }
