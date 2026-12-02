@@ -71,6 +71,7 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 | `v.setMeasure(on)`, `v.snap`, `v.setSnap(kind, on)` | Measure on or off; read or set the snap kinds (`vertex`, `midpoint`, `center`, `edge`, `face`). |
 | `v.measurements`, `v.clearMeasurements()`, `v.setSeeThrough(on)` | Every kept measurement `{ a, b, dist }` (model frame, true scale); clear them; see-through snapping while measuring. |
 | `v.rotateItem(deg)`, `v.moveItem(obj, dx, dy, dz)`, `v.setTransform(on)`, `v.transform` | Turn transform on or off (the T button); turn the selected item about its centre (clockwise from above), or move an item in model units; both go into undo. A locked item doesn't move. |
+| `v.selection`, `v.toggleSelect(obj)`, `v.lockSelection(on)` | Every selected item (Shift / Ctrl / Cmd-click adds more), adding or removing one, and locking or unlocking them all (undoable; the 🔒 lock button, key L). |
 | `v.items`, `v.selected`, `v.select(obj)`, `v.deleteItem(obj)`, `v.setItemVisible(obj, on)`, `v.setItemLocked(obj, on)`, `v.isLocked(obj)`, `v.undo()`, `v.redo()` | The model's top-level objects, the selection, and the item history (deletes, hide / show, lock / unlock, renames and opened files undo with Ctrl/Cmd + Z); option `onSelect(obj, v)` hears selection changes. |
 | `v.importFile(file, {units, up, as})` | Opens a `File` as the Import tab does; resolves to the new group or `null`. |
 | `v.snapshot(name)` | Saves the 3D view as `<name>-view.png` (PNG is on the claude.ai downloads allowlist, no zip needed); resolves to the PNG Blob. |
