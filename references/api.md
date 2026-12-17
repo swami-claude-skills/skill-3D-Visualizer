@@ -49,6 +49,9 @@ The 3D scene starts the first time the frame is visible, so a viewer inside a co
 | `hoverText(pick, v)` | the part's `name` | Text shown beside the pointer for the part under it: a string, `{ title, sub }`, or `null` for nothing. Without it, the nearest named parent of the mesh is shown. |
 | `gfxKey`, `trailKey` | `'vz.gfx'`, `'vz.trail'` | localStorage keys for safe graphics and the reset log kept across reloads. |
 | `object` | none | A model to show right away. |
+| `flat` | `false` | `true` starts the surface menu on flat shading (every facet lit on its own) instead of smooth (v1.3.0). |
+| `sectionCap` | remembered, else `true` | Fill each section cut with solid faces in the part's colour (stencil caps); `false` starts on the open, hollow view. The Section cut bar's **cut faces** menu changes it (v1.3.0). |
+| `capKey` | `'vz.cap'` | localStorage key for the cut faces choice. |
 
 ## Modules (`modules: { ... }`)
 
@@ -79,6 +82,7 @@ Off by default: `box`, `exaggerate`, `exportStl`.
 | `v.snapshot(name)` | Saves the 3D view as `<name>-view.png` (PNG is on the claude.ai downloads allowlist, no zip needed); resolves to the PNG Blob. |
 | `v.toast(text, ms)`, `v.focus(worldPoint)` | A message over the view that fades; slide the orbit centre to a point (what double-clicking the model does). |
 | `v.setSafeGraphics(on)`, `v.safeGraphics` | Safe graphics (rebuilds the renderer). |
+| `v.setSectionCap(on)`, `v.sectionCap` | Filled (`true`) or open (`false`) section cuts; saved per browser (v1.3.0). |
 | `v.setPanelWidth(px)`, `v.log(text)` | Side panel width (240 px to 60 %); add a step to the action trail shown after a graphics reset. |
 | `v.ui.row/button/range/select/tip` | The same builders the viewer uses, so added controls look identical. |
 | `v.scene`, `v.root`, `v.helpers`, `v.camera`, `v.renderer`, `v.controls`, `v.bounds` | three.js handles. Put your model in `v.root` (via `setObject`/`add`), overlays in `v.helpers` (excluded from bounds, picking and export). |

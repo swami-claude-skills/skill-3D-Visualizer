@@ -8,7 +8,7 @@
    MIT-licensed three.js is not included here; pass it in or load it first. ===== */
 (function (global) {
   'use strict';
-  const VERSION = '1.2.0';
+  const VERSION = '1.3.0';
   const MODULES = { views: true, ortho: true, autoRotate: true, maximize: true, zoomRegion: true, nav: true, zoomButtons: true, help: true, hint: true, cube: true, probe: true,
     shading: true, wireframe: true, solid: true, grid: true, box: false, exaggerate: false, light: true, section: true,
     measure: true, stats: true, items: true, transform: true, importFiles: true, exportStl: false, snapshot: true, health: true, panelToggle: true, hoverName: true };
@@ -45,6 +45,7 @@
     azimuth: ['Light azimuth', 'Compass direction the key light comes from, 0° to 360°. Low, side-on light shows small detail best.', '', 'Light'],
     elevation: ['Light elevation', 'Height of the key light above the horizon, 5° (grazing) to 90° (straight down).', '', 'Light'],
     intensity: ['Light intensity', 'Brightness of the key light.', '', 'Light'],
+    'cut faces': ['Cut faces', 'Filled covers each section cut with solid faces in the part\'s own colour, so a cut model reads as solid; open shows the hollow shell. Filled is the default, remembered in this browser.', '', 'Section cut'],
     'section cut': ['Section cut', 'Trims the model from any side; a pink outline shows each active cut. "reset" clears every cut.', '', 'Section cut'],
     probe: ['Probe readout', 'X, Y, Z and slope under the pointer, top-left of the frame.', '', 'Mouse'],
     mouse: ['Orbit / pan / zoom', 'Drag empty space to orbit (or pan, with drag: pan on), right-drag or Shift-drag for the other, scroll or pinch to zoom, double-click to fit. Touch: one finger follows the drag choice, two fingers pinch and slide.', '', 'Mouse'],
@@ -315,7 +316,7 @@
     let renderer = null, scene, root, helpers, persp, ortho, cam, controls, hemi, key, grid, axes, boxHelper = null, cutLines = null;
     let started = false, failed = false, onScreen = true, dirtyFrames = 4, tw = null, drawnOnce = false;
     let wireCol = (() => { try { return localStorage.getItem(opt.wireColorKey || 'vz.wireColor'); } catch (e) { return null; } })() || opt.wireColor || '#00e5ff';
-    let autoRot = false, wireOn = false, wireAll = 'auto', solidOn = true, flat = false, gridOn = true, boxOn = !!opt.boxOn, EX = 1, mode = 'model';
+    let autoRot = false, wireOn = false, wireAll = 'auto', solidOn = true, flat = !!opt.flat, gridOn = true, boxOn = !!opt.boxOn, EX = 1, mode = 'model';
     let B = { min: [0, 0, 0], max: [1, 1, 1], c: [.5, .5, .5], s: [1, 1, 1], r: 1 };   // bounds, model frame, true scale
     const PX_BUDGET = 2.6e6, MOVE_PX = 5;
     const dirty = (n = 3) => { dirtyFrames = Math.max(dirtyFrames, n); };
@@ -396,8 +397,50 @@
           m.visible = solidOn; m.clippingPlanes = planes.length ? planes : null; m.clipShadows = true; });
       });
       if (wireGroup) wireGroup.forEach(l => { l.material.opacity = solidOn ? .35 : .75; l.material.clippingPlanes = planes.length ? planes : null; });
+      buildCaps();
       dirty(3);
     }
+
+    /* ---------- filled section cut: stencil caps, one per active cut and shown mesh (v1.3.0) ----------
+       For each cut plane and mesh, the mesh's back faces add 1 to the stencil and its front faces take 1
+       (clipped by that plane only), so pixels where the plane runs through solid material are non-zero;
+       a large plane on the cut, clipped by the other cuts, is drawn only there, in the mesh's colour,
+       and puts the stencil back to 0 for the next mesh. Needs closed (watertight) meshes. */
+    const CAPKEY = opt.capKey || 'vz.cap';
+    let capOn = (() => { try { const v = localStorage.getItem(CAPKEY); if (v === '1' || v === '0') return v === '1'; } catch (e) {} return opt.sectionCap !== false; })();
+    let capGroup = null; const capPairs = [];
+    function clearCaps() {
+      if (capGroup) { helpers.remove(capGroup); capGroup.traverse(o => { if (o.isMesh) { if (o.userData.vzCapGeo) o.geometry.dispose(); o.material.dispose(); } }); capGroup = null; }
+      capPairs.length = 0;
+    }
+    function buildCaps() {
+      clearCaps();
+      if (!capOn || !planes.length || !solidOn || mode === 'xray' || (meas && seeThru) || !B) return;
+      capGroup = new THREE.Group(); capGroup.name = 'vz-caps'; helpers.add(capGroup);
+      const ms = meshes().filter(m => !m.isInstancedMesh); let order = 1;
+      planes.forEach((pl, pi) => {
+        const others = planes.filter((_, j) => j !== pi), pt = pl.coplanarPoint(new THREE.Vector3());
+        ms.forEach(src => {
+          const wr = (side, op) => { const w = new THREE.Mesh(src.geometry, new THREE.MeshBasicMaterial({ side, colorWrite: false, depthWrite: false, depthTest: false,
+              stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op, clippingPlanes: [pl] }));
+            w.matrixAutoUpdate = false; w.renderOrder = order; w.frustumCulled = false; capGroup.add(w); capPairs.push([w, src]); };
+          wr(THREE.BackSide, THREE.IncrementWrapStencilOp); wr(THREE.FrontSide, THREE.DecrementWrapStencilOp);
+          const sm = Array.isArray(src.material) ? src.material[0] : src.material;
+          const cap = new THREE.Mesh(new THREE.PlaneGeometry(B.r * 8, B.r * 8), new THREE.MeshStandardMaterial({
+            color: sm && sm.color ? sm.color.clone() : new THREE.Color(0xc9bca8), roughness: .85, metalness: 0, side: THREE.DoubleSide, flatShading: true,
+            stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp,
+            clippingPlanes: others.length ? others : null }));
+          cap.userData.vzCapGeo = true; cap.position.copy(pt); cap.lookAt(pt.clone().add(pl.normal)); cap.renderOrder = order + .5; cap.frustumCulled = false;
+          cap.onAfterRender = r => r.clearStencil(); capGroup.add(cap); order++;
+        });
+      });
+      syncCaps();
+    }
+    function syncCaps() {   // writers follow their meshes (moved items, animations, swapped geometry)
+      capPairs.forEach(([w, src]) => { src.updateWorldMatrix(true, false); w.matrix.copy(src.matrixWorld); if (w.geometry !== src.geometry) w.geometry = src.geometry; w.matrixWorldNeedsUpdate = true; });
+    }
+    function setCap(on) { capOn = !!on; try { localStorage.setItem(CAPKEY, capOn ? '1' : '0'); } catch (e) {} if (capSel) capSel.value = capOn ? 'filled' : 'open'; buildCaps(); dirty(3); }
+    let capSel = null;
     let wireGroup = null;
     function buildWire() {
       if (wireGroup) wireGroup.forEach(l => { if (l.parent) l.parent.remove(l); l.geometry.dispose(); l.material.dispose(); }); wireGroup = null;
@@ -601,7 +644,7 @@
         try {
           last = now; stepTurn(now); stepFocus(now); const moved = controls.update();
           if (opt.onFrame) opt.onFrame(api, now);
-          if ((moved || tw || autoRot || dirtyFrames > 0 || !drawnOnce) && onScreen) { if (handleG) handleFacing(); renderer.render(scene, cam); if (M.cube) drawCube(); if (mA || hoverP || MS.length) drawOverlay(); if (dirtyFrames > 0) dirtyFrames--; drawnOnce = true; }
+          if ((moved || tw || autoRot || dirtyFrames > 0 || !drawnOnce) && onScreen) { if (handleG) handleFacing(); if (capPairs.length) syncCaps(); renderer.render(scene, cam); if (M.cube) drawCube(); if (mA || hoverP || MS.length) drawOverlay(); if (dirtyFrames > 0) dirtyFrames--; drawnOnce = true; }
         } catch (e) { fail('Drawing the model failed.', e); }
       });
       cv.addEventListener('dblclick', e => { if (meas) return; const p = pickAt(e.clientX, e.clientY); if (p && p.world) focusAt(p.world); else view('fit'); });
@@ -885,7 +928,7 @@
       attachTip(wc, '', ['Wireframe colour', 'Pick the colour of the wireframe lines. Remembered in this browser.', '']);
       wc.addEventListener('input', () => { wireCol = wc.value; if (wireGroup) wireGroup.forEach(l => l.material.color.set(wireCol)); dirty(2); try { localStorage.setItem(opt.wireColorKey || 'vz.wireColor', wireCol); } catch (e) {} act('wireframe colour ' + wireCol); }); }
     if (M.solid) { soB = btn(r1, 'solid', 'H', () => { solidOn = !solidOn; soB.classList.toggle('on', solidOn); if (wireOn) buildWire(); else applyMaterials(); }); soB.classList.add('on'); KEYS.h = () => soB.click();
-      surfSel = select(r1, '', [['smooth', 'smooth'], ['flat', 'flat']], 'smooth', v => { flat = v === 'flat'; applyMaterials(); }); attachTip(surfSel, 'surface'); }
+      surfSel = select(r1, '', [['smooth', 'smooth'], ['flat', 'flat']], flat ? 'flat' : 'smooth', v => { flat = v === 'flat'; applyMaterials(); }); attachTip(surfSel, 'surface'); }
     r1 = row(db);
     if (M.box) { bxB = btn(r1, opt.boxLabel || 'box', 'S', () => { boxOn = !boxOn; bxB.classList.toggle('on', boxOn); buildBox(); }, 'box'); bxB.classList.toggle('on', boxOn); KEYS.s = () => bxB.click();
       if (opt.boxLabel) attachTip(bxB, '', [opt.boxLabel.replace(/^./, c => c.toUpperCase()), opt.boxTip || TIPS.box[1], 'S']); }
@@ -910,7 +953,8 @@
         const i = range(sb, lbl, 0, 1, .01, end ? 1 : 0, U, v => { const k = 'xyz'.indexOf(a), lo = B.min[k], hi = B.max[k];
           cut[a + end] = end ? (v >= hi - 1e-9 ? null : v) : (v <= lo + 1e-9 ? null : v); updateCuts(); }, 'section cut');
         cutIn[a + end] = i; }));
-      btn(row(sb), 'reset', '', resetCuts, 'section cut'); }
+      const cr = row(sb); btn(cr, 'reset', '', resetCuts, 'section cut');
+      capSel = select(cr, '', [['filled', 'cut faces: filled'], ['open', 'cut faces: open']], capOn ? 'filled' : 'open', v => setCap(v === 'filled')); attachTip(capSel, 'cut faces'); }
 
     /* ---------- side panel ---------- */
     let mStat = null, exStat = null, xrB = null;
@@ -1356,7 +1400,7 @@
     }
     // the 3D view as it looks now, on the stage's dark background, as a PNG (claude.ai downloads accept .png as is)
     function snapshot(name) {
-      if (!renderer) return Promise.resolve(null); renderer.render(scene, cam); const gl = renderer.domElement, c = document.createElement('canvas'); c.width = gl.width; c.height = gl.height;
+      if (!renderer) return Promise.resolve(null); if (capPairs.length) syncCaps(); renderer.render(scene, cam); const gl = renderer.domElement, c = document.createElement('canvas'); c.width = gl.width; c.height = gl.height;
       const x = c.getContext('2d'), g = x.createRadialGradient(c.width / 2, c.height * .4, 0, c.width / 2, c.height * .4, Math.max(c.width, c.height) * .75);
       g.addColorStop(0, '#1c2430'); g.addColorStop(1, '#0d0d0f'); x.fillStyle = g; x.fillRect(0, 0, c.width, c.height); x.drawImage(gl, 0, 0); dirty(2);
       const file = (name || opt.fileName || 'model') + '-view.png';
@@ -1427,6 +1471,7 @@
       setMeasure: setMeas, get snap() { return Object.assign({}, snapOn); }, setSnap(k, on) { if (k in snapOn) { snapOn[k] = !!on; try { localStorage.setItem(SKEY, JSON.stringify(snapOn)); } catch (e) {} } },
       setSafeGraphics(on) { setSafe(on, 'by the page'); if (started) restart(); health(); }, get safeGraphics() { return safeGfx; },
       setPanelWidth: w => setPW(w, true), log: act, toast, snapshot, importFile,
+      setSectionCap: on => setCap(on), get sectionCap() { return capOn; },
       get items() { return items(); }, get selected() { return selObj; }, get selection() { return selList(); }, toggleSelect: o => toggleItem(o), lockSelection: v => setLockMany(selList(), v !== false), undo, redo, select: o => selectItem(o), deleteItem, setItemVisible: setShown, setItemLocked: (o, v) => setLocked(o, v), isLocked, rotateItem: deg => turnItem(deg), setTransform: on => setTF(on), get transform() { return tfOn; }, moveItem: (o, dx, dy, dz) => isLocked(o) ? null : moveItem(o, new THREE.Vector3(...toW([dx || 0, dy || 0, dz || 0])).multiply(root.scale), 'move ' + itemName(o)), focus: w => focusAt(w),
       get measurements() { const P = p => ({ x: p.x, y: p.y, z: p.z, snap: p.snap }); return MS.map(m => ({ a: P(m.a), b: P(m.b), dist: dist3(m.a, m.b) })); },
       clearMeasurements: clearMeasures, setSeeThrough(on) { if (xrB && !!on !== seeThru) xrB.click(); },
@@ -1489,7 +1534,7 @@
     const M = Object.assign({}, MODULES, modules || {}), pick = [['mouse', 1], ['orbit', M.nav], ['pan', M.nav], ['zoom +', M.zoomButtons], ['zoom −', M.zoomButtons], ['how to move', M.help], ['probe', M.probe], ['iso', M.views], ['top', M.views], ['front', M.views], ['right', M.views], ['back', M.views], ['left', M.views], ['fit', M.views],
       ['view cube', M.cube], ['ortho', M.ortho], ['auto-rotate', M.autoRotate], ['zoom region', M.zoomRegion], ['maximize', M.maximize], ['shading', M.shading], ['surface', M.solid],
       ['wireframe', M.wireframe], ['solid', M.solid], ['box', M.box], ['grid + axes', M.grid], ['Z exaggerate', M.exaggerate], ['azimuth', M.light], ['elevation', M.light], ['intensity', M.light],
-      ['section cut', M.section], ['items', M.items], ['delete item', M.items], ['transform', M.items && M.transform], ['lock selection', M.items], ['move item', M.items && M.transform], ['undo', M.items], ['redo', M.items], ['measure', M.measure], ['measurements', M.measure], ['see-through', M.measure], ['open a model', M.importFiles], ['export', M.exportStl], ['snapshot', M.snapshot], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
+      ['section cut', M.section], ['cut faces', M.section], ['items', M.items], ['delete item', M.items], ['transform', M.items && M.transform], ['lock selection', M.items], ['move item', M.items && M.transform], ['undo', M.items], ['redo', M.items], ['measure', M.measure], ['measurements', M.measure], ['see-through', M.measure], ['open a model', M.importFiles], ['export', M.exportStl], ['snapshot', M.snapshot], ['health', M.health], ['safe graphics', M.health], ['snap', M.measure], ['panel', M.panelToggle], ['split', M.panelToggle]];
     const rows = pick.filter(p => p[1]).map(p => TIPS[p[0]]).concat(extraRows || []);
     const col = GCOL;
     return '<table><thead><tr><th>Control</th><th>Group</th><th>What it does</th><th>Hot key</th></tr></thead><tbody>' +

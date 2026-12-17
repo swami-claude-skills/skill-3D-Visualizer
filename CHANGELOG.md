@@ -1,5 +1,12 @@
 # 3D Visualizer changelog
 
+## 1.3.0 (2026-12-17)
+Asked for by Swami on the Disney 6-Mug Drink Caddy dashboard.
+- **Filled section cuts (default).** Each section cut is now capped with solid faces in the part's own colour, so a cut model reads as solid instead of a hollow shell. It works with stencil caps: for every active cut and shown mesh, the mesh's back faces add 1 to the stencil and its front faces take 1 (clipped by that cut only); a large plane on the cut, clipped by the other cuts, is drawn only where the stencil is non-zero and puts it back to 0. The writers follow their meshes every frame, so caps stay right while items move or animate and when a mesh's geometry is swapped. Needs closed (watertight) meshes; skipped in x-ray, see-through measuring and with solid off. A **cut faces: filled / open** menu sits next to **reset** in the Section cut bar, remembered per browser under `capKey` (`vz.cap`). New options `sectionCap` (default `true`) and `capKey`; new API `v.setSectionCap(on)`, `v.sectionCap`. "Cut faces" added to the house tooltips and `VZ.controlsTable`.
+- **`flat` option.** `VZ.create(host, { flat: true })` starts the Display bar's surface menu on **flat** instead of smooth (default unchanged: smooth).
+- **Bolder Maximize flash.** The green Maximize button now flashes with a ring, a strong glow and a slight swell, 5 pulses of 1.1 s (about 5.5 s, was 3 soft pulses of 1.6 s). Under prefers-reduced-motion it glows 4 times without the swell.
+- Pages to re-inline: every page built on 1.2.0 that should get these (run `scripts/inline.py PAGE` again).
+
 ## 1.2.0 (2026-12-02)
 Core port of the room editor's newer work (decided 2026-12-01: core first, then the files kit, then the edit kit).
 - **Keycaps.** Hot keys in tooltips, the "? how to move" list and `VZ.controlsTable` are drawn as small key boxes: Mac symbols (⇧ ⌥ ⌘) on a Mac, words elsewhere. `VZ.caps(text)` exposes the formatter.

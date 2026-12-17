@@ -180,8 +180,11 @@ body.vz-maxed{overflow:hidden}
 .vz-btn.vz-max kbd{opacity:.7}
 .vz-btn.vz-max.on{color:#fff;background:#ff3b5c;border-color:#ff3b5c}
 .vz-btn.vz-max.on:hover{color:#fff;border-color:#ff3b5c}
-@keyframes vzflashg{0%,100%{box-shadow:none;filter:none}50%{box-shadow:0 0 14px rgba(0,255,136,.9);filter:brightness(1.25)}}
-.vz-btn.vz-max.vz-flash{animation:vzflashg 1.6s ease-in-out 3}
+@keyframes vzflashg{0%,100%{box-shadow:0 0 0 0 rgba(0,255,136,0);transform:scale(1);filter:none}35%{box-shadow:0 0 0 5px rgba(0,255,136,.6),0 0 28px 10px rgba(0,255,136,.95);transform:scale(1.18);filter:brightness(1.7) saturate(1.4)}70%{box-shadow:0 0 0 14px rgba(0,255,136,0),0 0 10px 2px rgba(0,255,136,.45);transform:scale(1.04);filter:brightness(1.15)}}
+@keyframes vzflashgr{0%,100%{box-shadow:0 0 0 0 rgba(0,255,136,0);filter:none}40%{box-shadow:0 0 0 5px rgba(0,255,136,.6),0 0 28px 10px rgba(0,255,136,.95);filter:brightness(1.7) saturate(1.4)}}
+/* v1.3.0: bolder Maximize flash (Swami, Dec 17, 2026): ring + strong glow + swell, 5 pulses (about 5.5 s) */
+.vz-btn.vz-max.vz-flash{animation:vzflashg 1.1s ease-out 5;position:relative;z-index:3}
+@media (prefers-reduced-motion: reduce){.vz-btn.vz-max.vz-flash{animation:vzflashgr 1.4s ease-out 4}}
 /* nested panel groups (v.group(title, colour, parentBody)) */
 .vz-grp.vz-sub{background:var(--vz-bg);margin-top:7px;padding:7px 9px}
 .vz-grp.vz-sub .vz-gh{font-size:10px}
